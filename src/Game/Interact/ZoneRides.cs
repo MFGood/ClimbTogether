@@ -31,7 +31,7 @@ namespace ClimbTogether.Game.Interact
                 set { FromWorld = value; if (Zone != null) FromLocal = Zone.transform.InverseTransformPoint(value); }
             }
             public readonly List<(Component counter, float at)> Counters = new List<(Component, float)>();
-            public bool Departed, Armed;
+            public bool Departed, Armed, Braked;
             public string LastMissing = "";
             public float NextCheck, NextToast;
             public string Name => Anim != null ? Anim.name : Door != null ? Door.name : Zone != null ? Zone.name : "?";
@@ -207,13 +207,14 @@ namespace ClimbTogether.Game.Interact
             foreach (var r in _byId.Values)
             {
                 if (r.Departed || r.Zone == null) continue;
-                foreach (var (c, at) in r.Counters)
-                    if (c != null && CountOf(c) >= at)
-                    {
-                        r.Departed = true;
-                        CtLog.Info($"[Rides] {r} left by its own chain here (counter '{c.name}' reached {at:0}): zone stays held");
-                        break;
-                    }
+                if (!r.Braked)
+                    foreach (var (c, at) in r.Counters)
+                        if (c != null && CountOf(c) >= at)
+                        {
+                            r.Braked = true;
+                            CtLog.Info($"[Rides] {r} started its fall by its own chain here (counter '{c.name}' reached {at:0}): zone stays held until everybody is past, it finishes the fall");
+                            break;
+                        }
                 if (r.Departed || !Net.IsHost || now < r.NextCheck) continue;
                 r.NextCheck = now + 0.2f;
                 bool armed = false;
@@ -301,7 +302,7 @@ namespace ClimbTogether.Game.Interact
         public static string Describe()
         {
             var sb = new StringBuilder($"zone rides={_byId.Count} held={Held} departures={Departures} toasts={Toasts} gos={GosApplied}");
-            foreach (var r in _byId.Values) sb.Append($"; {r.Label} {r.Name} departed={r.Departed} armed={r.Armed} hasRun={(r.Zone != null && GameFields.TriggerZoneHasRun(r.Zone))}");
+            foreach (var r in _byId.Values) sb.Append($"; {r.Label} {r.Name} departed={r.Departed} braked={r.Braked} armed={r.Armed} hasRun={(r.Zone != null && GameFields.TriggerZoneHasRun(r.Zone))}");
             return sb.ToString();
         }
 

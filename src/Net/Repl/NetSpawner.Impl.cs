@@ -198,6 +198,11 @@ namespace ClimbTogether.Networking
             }
             if (obj == null && Replicator.TryGet(id, out var o)) { obj = o; if (go == null) go = o.gameObject; }
             CtLog.Debug($"Despawn {id}: {(go != null ? go.name : "no object")}{(runDespawner ? "" : " (forget only)")}");
+            if (obj != null && obj.IsRegistered && obj.Id != id)
+            {
+                CtLog.Info($"Despawn {id}: {(go != null ? go.name : "object")} was re-announced as {obj.Id}, kept");
+                return;
+            }
             if (obj != null && obj.IsRegistered) Replicator.Unregister(obj);
             if (!runDespawner || go == null) return;
             if (KeepOnDespawn != null && KeepOnDespawn(go)) { CtLog.Info($"Despawn {id}: {go.name} is the local player's (inventory), kept"); return; }

@@ -15,6 +15,8 @@ namespace ClimbTogether.Game.Interact
         private static readonly List<(byte peer, ushort level, float time)> _requests = new List<(byte, ushort, float)>();
         private static readonly Dictionary<ushort, float> _hostIndexed = new Dictionary<ushort, float>();
         private static readonly Dictionary<ushort, List<(NetId id, DeviceKind kind, MonoBehaviour dev)>> _byLevel = new Dictionary<ushort, List<(NetId, DeviceKind, MonoBehaviour)>>();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ENV_VendingMachine, List<ENV_VendingMachine.Purchase>> _fullStock =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<ENV_VendingMachine, List<ENV_VendingMachine.Purchase>>();
         private static float _nextHostTick;
         public static int StatesSent, StatesApplied, Actions;
         private const int MaxJoinStates = 4096;
@@ -169,6 +171,7 @@ namespace ClimbTogether.Game.Interact
                         var data = JsonUtility.FromJson<ENV_VendingMachine.VendorSaveData>(json);
                         if (data == null) return;
                         if (data.isDead && Dead(vm)) data.isDead = false;
+                        RestoreStock(vm);
                         vm.SetSaveInfo(new SaveableInfo { id = vm.vendorId, data = JsonUtility.ToJson(data) }, null);
                     }
                     else if (kind == DeviceKind.RationVendor)
@@ -182,6 +185,19 @@ namespace ClimbTogether.Game.Interact
             }
         }
 
+
+        internal static void BeforeGenerate(ENV_VendingMachine vm)
+        {
+            if (!Net.Active || vm == null || vm.purchaseList == null || _fullStock.TryGetValue(vm, out _)) return;
+            _fullStock.Add(vm, new List<ENV_VendingMachine.Purchase>(vm.purchaseList));
+        }
+
+        private static void RestoreStock(ENV_VendingMachine vm)
+        {
+            if (vm.purchaseList == null || !_fullStock.TryGetValue(vm, out var full)) return;
+            foreach (var p in full)
+                if (p != null && !vm.purchaseList.Contains(p)) vm.purchaseList.Add(p);
+        }
 
         internal static bool BeforeBuy(ENV_VendingMachine vm, int i, bool force)
         {

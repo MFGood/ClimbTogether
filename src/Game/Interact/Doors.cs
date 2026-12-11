@@ -27,6 +27,8 @@ namespace ClimbTogether.Game.Interact
             public bool FiredEnter, FiredExit;
             public int EnterFires, ExitFires;
             public bool ExitArmed;
+            public List<UT_BranchGenerator> Generators;
+            public readonly HashSet<byte> Generated = new HashSet<byte>();
             public readonly HashSet<byte> Entered = new HashSet<byte>();
             public readonly HashSet<byte> Inside = new HashSet<byte>();
             public readonly HashSet<byte> WasInside = new HashSet<byte>();
@@ -81,7 +83,7 @@ namespace ClimbTogether.Game.Interact
                 if (ZoneRides.Classify(tz, out _, out _, out _)) continue;
                 bool enter = ClosesDoor(tz.onEnter), exit = ClosesDoor(tz.onExit);
                 if (!enter && !exit) continue;
-                Add(new Zone { Id = id, Level = level, Trigger = tz, Col = tz.GetComponent<Collider>(), GateEnter = enter, GateExit = exit });
+                Add(new Zone { Id = id, Level = level, Trigger = tz, Col = tz.GetComponent<Collider>(), GateEnter = enter, GateExit = exit, Generators = enter ? BranchGenerators(tz.onEnter) : null });
                 n++;
             }
             foreach (var pr in root.GetComponentsInChildren<UT_PlayerTriggerRadius>(true))
@@ -91,6 +93,41 @@ namespace ClimbTogether.Game.Interact
                 n++;
             }
             if (n > 0) CtLog.Debug($"[Doors] level {level}: {n} gated door zones");
+        }
+
+        private static List<UT_BranchGenerator> BranchGenerators(UnityEventBase ev)
+        {
+            var found = new List<UT_BranchGenerator>();
+            CollectGenerators(ev, 0, new HashSet<UnityEventBase>(), found);
+            return found.Count > 0 ? found : null;
+        }
+
+        private static void CollectGenerators(UnityEventBase ev, int depth, HashSet<UnityEventBase> seen, List<UT_BranchGenerator> found)
+        {
+            if (ev == null || depth > 6 || !seen.Add(ev)) return;
+            int n = ev.GetPersistentEventCount();
+            for (int i = 0; i < n; i++)
+            {
+                var target = ev.GetPersistentTarget(i);
+                if (target == null) continue;
+                string m = ev.GetPersistentMethodName(i) ?? "";
+                if (target is UT_BranchGenerator g) { if (m == "Generate" && !found.Contains(g)) found.Add(g); continue; }
+                foreach (var sub in CloserRules.Relayed(ev, i, target, m, CloserRules.Rules.Current))
+                    CollectGenerators(sub, depth + 1, seen, found);
+            }
+        }
+
+        private static void RunGenerators(Zone z, byte peer)
+        {
+            if (z.Generators == null || z.Generated.Contains(peer)) return;
+            var who = PlayerRegistry.Get(peer);
+            if (who == null || !who.Alive) return;
+            z.Generated.Add(peer);
+            var source = ((Component)z.Trigger ?? z.Radius).transform;
+            bool pushed = TriggerActor.Push(peer, source);
+            try { foreach (var g in z.Generators) if (g != null) g.Generate(); }
+            catch (Exception e) { CtLog.Warn($"[Doors] zone {Name(z)} branch generator: {e.Message}"); }
+            finally { if (pushed) TriggerActor.Pop(); }
         }
 
         private static void Add(Zone z)
@@ -232,6 +269,7 @@ namespace ClimbTogether.Game.Interact
                 if (!Net.IsHost) return false;
                 peer = proxy.OwnerPeer;
             }
+            if (enter && z.Generators != null) RunGenerators(z, peer);
             if (Net.IsHost) Mark(z, peer, enter);
             else
             {
@@ -338,7 +376,7 @@ namespace ClimbTogether.Game.Interact
                         if (inside && z.WasInside.Add(p.Peer)) z.Entered.Add(p.Peer);
                         else if (!inside) z.WasInside.Remove(p.Peer);
                     }
-                    else if (inside) { z.Entered.Add(p.Peer); z.Inside.Add(p.Peer); }
+                    else if (inside) { z.Entered.Add(p.Peer); z.Inside.Add(p.Peer); RunGenerators(z, p.Peer); }
                 }
                 if (z.Entered.Count > 0 && AllLivingPassed(z, players)) FireEnter(z);
             }
@@ -357,7 +395,7 @@ namespace ClimbTogether.Game.Interact
             }
         }
 
-        private static bool AllLivingPassed(Zone z, IReadOnlyList<NetPlayer> players)
+        private static bool AllLivingPassed(Zone z, IReadOnlyList<NetPlayer> players, System.Text.StringBuilder why = null)
         {
             int living = 0;
             float top = z.Top;
@@ -367,11 +405,11 @@ namespace ClimbTogether.Game.Interact
                 var p = players[i];
                 if (p == null || !p.Alive) continue;
                 living++;
-                if (z.Entered.Contains(p.Peer)) continue;
+                if (z.Entered.Contains(p.Peer)) { why?.Append($" #{p.Peer}:entered"); continue; }
                 if (p.TargetObject == null || Areas.IsAway(p)) return false;
                 var v = ZoneProgress.Passed(z.Level, bounds, p);
-                if (v == ZoneProgress.Verdict.Passed) continue;
-                if (v == ZoneProgress.Verdict.Unknown && p.Position.y > top + PassedAboveMeters) continue;
+                if (v == ZoneProgress.Verdict.Passed) { why?.Append($" #{p.Peer}:level"); continue; }
+                if (v == ZoneProgress.Verdict.Unknown && p.Position.y > top + PassedAboveMeters) { why?.Append($" #{p.Peer}:height"); continue; }
                 return false;
             }
             return living > 0;
@@ -379,10 +417,12 @@ namespace ClimbTogether.Game.Interact
 
         private static void FireEnter(Zone z)
         {
+            var why = new System.Text.StringBuilder();
+            AllLivingPassed(z, PlayerRegistry.All, why);
             z.Entered.Clear();
             if (z.RunOnce) z.FiredEnter = true;
             Fired++;
-            CtLog.Info($"[Doors] all living players passed zone {Name(z)} ({z.Id}): closing");
+            CtLog.Info($"[Doors] all living players passed zone {Name(z)} ({z.Id}): closing [{why.ToString().Trim()}]");
             Net.Send(new ZoneFired { Id = z.Id, Exit = false }, Target.Others);
             z.EnterFires++;
             RecordFires(z);
@@ -440,8 +480,13 @@ namespace ClimbTogether.Game.Interact
         [ThreadStatic] private static int _gatedChain;
         internal static bool InGatedChain => _gatedChain > 0;
 
+        [ThreadStatic] private static Zone _chainZone;
+        internal static bool GateOwnsGenerate => _chainZone != null && _chainZone.Generators != null && (!Net.IsHost || _chainZone.Generated.Count > 0);
+
         private static void Invoke(Zone z, bool exit)
         {
+            var outer = _chainZone;
+            _chainZone = z;
             _gatedChain++;
             try
             {
@@ -458,7 +503,7 @@ namespace ClimbTogether.Game.Interact
                 }
             }
             catch (Exception e) { CtLog.Warn($"[Doors] zone {Name(z)} chain: {e.Message}"); }
-            finally { _gatedChain--; }
+            finally { _gatedChain--; _chainZone = outer; }
         }
 
         internal static string DevFires()

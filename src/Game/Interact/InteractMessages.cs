@@ -70,6 +70,14 @@ namespace ClimbTogether.Game.Interact
         public void Read(BitReader r) { Id = NetId.Read(r); Kind = (HandholdEventKind)r.ReadByte(); }
     }
 
+    [NetMessage(MsgIds.InteractBase + 18, RateLimit = 10)]
+    public struct HandholdGrip : INetMessage
+    {
+        public NetId Id;
+        public void Write(BitWriter w) => Id.Write(w);
+        public void Read(BitReader r) => Id = NetId.Read(r);
+    }
+
     [NetMessage(MsgIds.InteractBase + 11, RateLimit = 20)]
     public struct HandholdHammer : INetMessage
     {

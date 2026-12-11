@@ -18,6 +18,7 @@ namespace ClimbTogether.Game.Interact
         {
             Net.On<HandholdEvent>(OnEvent);
             Net.On<HandholdHammer>(OnHammer);
+            Net.On<HandholdGrip>(OnGrip);
             NetSpawner.RegisterKind(SpawnKinds.Piton, PitonFactory);
         }
 
@@ -100,6 +101,38 @@ namespace ClimbTogether.Game.Interact
             t.gameObject.SetActive(false);
         }
 
+
+        internal static bool IsLeverGrip(CL_Handhold hh)
+        {
+            if (hh == null || hh.activeEvent == null) return false;
+            int n = hh.activeEvent.GetPersistentEventCount();
+            for (int i = 0; i < n; i++)
+                if (hh.activeEvent.GetPersistentTarget(i) is CL_HoldButton) return true;
+            return false;
+        }
+
+        internal static void AfterGrab(CL_Handhold hh, Clickable.InteractionInfo info)
+        {
+            if (!Net.IsClient || Net.Suppressed || info == null || info.player == null || info.player != ENT_Player.playerObject) return;
+            if (!IsLeverGrip(hh) || !InteractScope.TryGetId(hh, out var id)) return;
+            Net.Send(new HandholdGrip { Id = id }, Target.Host, Delivery.Reliable);
+            CtLog.Info($"[Handholds] gripped lever handle '{hh.name}' ({id}): sent to the host");
+        }
+
+        private static void OnGrip(HandholdGrip m, MessageContext ctx)
+        {
+            if (!Net.IsHost || ctx.IsLocal) return;
+            var hh = InteractScope.Resolve<CL_Handhold>(m.Id);
+            var sender = PlayerRegistry.Get(ctx.Sender);
+            if (hh == null || sender == null || !sender.Alive || !hh.isActiveAndEnabled || !IsLeverGrip(hh) || !InteractScope.InRange(ctx.Sender, hh.transform.position, 10f))
+            {
+                CtLog.Info($"[Handholds] lever handle grip {m.Id} from #{ctx.Sender} rejected");
+                return;
+            }
+            try { hh.activeEvent.Invoke(); }
+            catch (Exception e) { CtLog.Warn("[Handholds] lever handle grip: " + e.Message); return; }
+            CtLog.Info($"[Handholds] #{ctx.Sender} gripped lever handle '{hh.name}' ({m.Id}): ran it here");
+        }
 
         internal static void AfterHammer(CL_Handhold hh, float amount) => SendSecure(hh, amount);
 

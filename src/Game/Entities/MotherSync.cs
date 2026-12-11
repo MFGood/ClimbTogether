@@ -74,6 +74,17 @@ namespace ClimbTogether.Game.Entities
             CtLog.Info($"[Entities] mother enraged by #{m.Offender} on #{ctx.Sender} (crush={m.Crush}): angry here too = {mother.angry}");
         }
 
+        internal static void ReleaseLook(DEN_Mother m)
+        {
+            if (m == null || m.angerEvent == null) return;
+            for (int i = 0; i < m.angerEvent.GetPersistentEventCount(); i++)
+                if (m.angerEvent.GetPersistentTarget(i) is GameObject go && go != null && go.GetComponent<UT_ForceCameraLookAt>() != null && go.activeSelf)
+                {
+                    go.SetActive(false);
+                    CtLog.Info("[Entities] mother crush resolved: released the forced look-at " + go.name);
+                }
+        }
+
         internal static bool AllowCrush()
         {
             if (!Net.Active || Disabled || _offender == NetConst.InvalidPeer || _offender == Net.LocalPeer)
@@ -109,7 +120,11 @@ namespace ClimbTogether.Game.Entities
 
         [HarmonyPatch(typeof(DEN_Mother), nameof(DEN_Mother.KillPlayer))]
         [HarmonyPrefix]
-        private static bool KillPlayerPrefix() => MotherSync.AllowCrush();
+        private static bool KillPlayerPrefix(DEN_Mother __instance)
+        {
+            MotherSync.ReleaseLook(__instance);
+            return MotherSync.AllowCrush();
+        }
 
         [HarmonyPatch(typeof(DEN_SlugGrub), nameof(DEN_SlugGrub.Kill), new[] { typeof(string), typeof(Damageable.DamageInfo) })]
         [HarmonyPrefix]

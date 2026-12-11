@@ -189,7 +189,13 @@ namespace ClimbTogether.Game.World
 
         public static bool GenerateLevelsPrefix(WorldLoader wl, BranchInfo branch, ref GenerationParameters genParams, ref IEnumerator result)
         {
-            if (Net.IsHost) { BranchSync.HostResolveGenerator(wl, branch, ref genParams); return true; }
+            if (Net.IsHost)
+            {
+                BranchSync.HostResolveGenerator(wl, branch, ref genParams);
+                if (branch == null || branch.parentLevel == null || genParams == null || _hostWatched.Contains(genParams)) return true;
+                result = HostWatchedGenerate(wl, branch, genParams);
+                return false;
+            }
             if (!Net.IsClient) return true;
             if (genParams != null && _passThrough.Contains(genParams)) return true;
             if (!RunLifecycle.ClientFollowing)
@@ -199,6 +205,41 @@ namespace ClimbTogether.Game.World
             }
             result = ClientWaitAndGenerate(wl, branch, genParams);
             return false;
+        }
+
+        private static readonly HashSet<GenerationParameters> _hostWatched = new HashSet<GenerationParameters>();
+
+        private static IEnumerator HostWatchedGenerate(WorldLoader wl, BranchInfo branch, GenerationParameters p)
+        {
+            IEnumerator inner = null;
+            _hostWatched.Add(p);
+            try { inner = WorldAccess.GenerateLevels(wl, branch, p); }
+            catch (Exception e) { CtLog.Error($"[World] generation of branch {branch.id} could not start", e); }
+            finally { _hostWatched.Remove(p); }
+            if (inner == null) { ReleaseLoading(wl); yield break; }
+            while (true)
+            {
+                object current;
+                try
+                {
+                    if (!inner.MoveNext()) break;
+                    current = inner.Current;
+                }
+                catch (Exception e)
+                {
+                    CtLog.Error($"[World] generation of branch {branch.id} failed; releasing the loading screen", e);
+                    ReleaseLoading(wl);
+                    yield break;
+                }
+                yield return current;
+            }
+        }
+
+        private static void ReleaseLoading(WorldLoader wl)
+        {
+            try { if (wl != null && WorldAccess.WL_loading != null) WorldAccess.WL_loading(wl) = false; } catch (Exception e) { CtLog.Debug("[World] release loading: " + e.Message); }
+            WorldLoader.isLoaded = true;
+            try { CL_GameManager.SetLoading(false); } catch (Exception e) { CtLog.Debug("[World] release loading: " + e.Message); }
         }
 
         private static IEnumerator ClientWaitAndGenerate(WorldLoader wl, BranchInfo branch, GenerationParameters original)

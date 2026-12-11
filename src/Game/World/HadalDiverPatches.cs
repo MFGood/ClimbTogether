@@ -1,7 +1,6 @@
 using System;
 using ClimbTogether.Networking;
 using HarmonyLib;
-using UnityEngine;
 
 namespace ClimbTogether.Game.World
 {
@@ -12,7 +11,7 @@ namespace ClimbTogether.Game.World
         private static void Prefix(DEN_HadalDiver __instance, out UnityEngine.Random.State? __state)
         {
             __state = null;
-            if (!GroupTransit.TrySeed(__instance, out int seed)) return;
+            if (!HadalDiverSync.TrySeed(__instance, out int seed)) return;
             __state = UnityEngine.Random.state;
             UnityEngine.Random.InitState(seed);
         }
@@ -27,19 +26,7 @@ namespace ClimbTogether.Game.World
     [HarmonyPatch(typeof(DEN_HadalDiver), "Start")]
     internal static class Patch_DEN_HadalDiver_Start
     {
-        private static void Postfix(DEN_HadalDiver __instance) => GroupTransit.OnDiverStart(__instance);
-    }
-
-    [HarmonyPatch(typeof(DEN_HadalDiver), nameof(DEN_HadalDiver.PullPlayerToTail))]
-    internal static class Patch_DEN_HadalDiver_PullPlayerToTail
-    {
-        private static void Prefix(DEN_HadalDiver __instance) => GroupTransit.OnLocalStage(__instance, GroupTransit.Board);
-    }
-
-    [HarmonyPatch(typeof(DEN_HadalDiver), nameof(DEN_HadalDiver.BeginDive))]
-    internal static class Patch_DEN_HadalDiver_BeginDive
-    {
-        private static void Prefix(DEN_HadalDiver __instance) => GroupTransit.OnLocalStage(__instance, GroupTransit.Domain);
+        private static void Postfix(DEN_HadalDiver __instance) => HadalDiverSync.OnDiverStart(__instance);
     }
 
     [HarmonyPatch(typeof(DEN_HadalDiver), nameof(DEN_HadalDiver.ExitDiver))]
@@ -50,14 +37,14 @@ namespace ClimbTogether.Game.World
             __state = false;
             if (!Net.Active) return true;
             __state = true;
-            GroupTransit.EnterGroupScope();
-            try { return GroupTransit.ExitPrefix(__instance); }
-            catch (Exception e) { CtLog.Error("[Transit] exit", e); return true; }
+            HadalDiverSync.EnterExit();
+            try { return HadalDiverSync.ExitPrefix(__instance); }
+            catch (Exception e) { CtLog.Error("[Diver] exit", e); return true; }
         }
 
         private static Exception Finalizer(bool __state, Exception __exception)
         {
-            if (__state) GroupTransit.ExitGroupScope();
+            if (__state) HadalDiverSync.LeaveExit();
             return __exception;
         }
     }
@@ -74,9 +61,9 @@ namespace ClimbTogether.Game.World
         [HarmonyPriority(Priority.Last)]
         private static bool Prefix(UT_PlayerTriggerRadius __instance)
         {
-            if (!Net.Active || !GroupTransit.IsLocalOnlyRadius(__instance)) return true;
-            try { GroupTransit.LocalRadiusTick(__instance); }
-            catch (Exception e) { CtLog.Error("[Transit] radius", e); }
+            if (!Net.Active || !HadalDiverSync.IsLocalOnlyRadius(__instance)) return true;
+            try { HadalDiverSync.LocalRadiusTick(__instance); }
+            catch (Exception e) { CtLog.Error("[Diver] radius", e); }
             return false;
         }
     }

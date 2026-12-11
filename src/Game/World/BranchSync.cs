@@ -74,12 +74,11 @@ namespace ClimbTogether.Game.World
         public static bool GeneratePrefix(UT_BranchGenerator g)
         {
             if (!Net.Active || g == null) return true;
+            if (Interact.Doors.GateOwnsGenerate) return false;
             var wl = WorldLoader.instance;
             if (wl == null || g.branch == null || g.branch.Count == 0) return true;
-            bool group = GroupTransit.InGroupScope;
-            if (group) GroupTransit.MarkGroupGenerator(g);
             bool local;
-            if (group) local = true;
+            if (HadalDiverSync.InExit) local = true;
             else if (Interact.TriggerActor.TryGet(g.transform, out byte actor))
             {
                 local = actor == Net.LocalPeer;
@@ -95,14 +94,9 @@ namespace ClimbTogether.Game.World
                 }
             }
             else local = TriggeredByLocalPlayer(g);
-            if (!group && local && ENT_Player.playerObject != null && ENT_Player.playerObject.dead)
+            if (local && ENT_Player.playerObject != null && ENT_Player.playerObject.dead)
             {
                 CtLog.Info($"[World] ignoring branch generator {g.name}: the local player is dead (spectating)");
-                return false;
-            }
-            if (!group && local && GroupTransit.Arriving)
-            {
-                CtLog.Info($"[World] ignoring branch generator {g.name}: the local player is on the way into a group branch");
                 return false;
             }
             if (g.unparentAndDestroyAfterSwitch && g.transform.parent != null) g.transform.parent = null;
@@ -295,12 +289,12 @@ namespace ClimbTogether.Game.World
         private static void StartSwitch(UT_BranchGenerator g, string branchId)
         {
             var wl = WorldLoader.instance;
-            GroupTransit.StartRoutine(SwitchRoutine(g, branchId));
+            Plugin.StartRoutine(SwitchRoutine(g, branchId));
         }
 
         private static IEnumerator SwitchRoutine(UT_BranchGenerator g, string branchId)
         {
-            if (!GroupTransit.IsGroupGenerator(g)) BeginHold(g);
+            BeginHold(g);
             yield return new WaitForSeconds(0.3f);
             var wl = WorldLoader.instance;
             float t0 = Time.realtimeSinceStartup;
@@ -318,8 +312,7 @@ namespace ClimbTogether.Game.World
                 wl = WorldLoader.instance;
             }
             if (g == null) { EndHold(); wl.ChangeBranch(b); yield break; }
-            bool group = GroupTransit.IsGroupGenerator(g);
-            CtLog.Info($"[World] local player enters branch {branchId} (teleport={g.teleportPlayerIntoBranch}, switch={g.switchToBranchAfterGenerating}{(group ? ", group transit" : "")})");
+            CtLog.Info($"[World] local player enters branch {branchId} (teleport={g.teleportPlayerIntoBranch}, switch={g.switchToBranchAfterGenerating})");
             var first = b.levelTracker[0].GetLevel();
             if (g.teleportPlayerIntoBranch && first != null)
             {
@@ -327,7 +320,6 @@ namespace ClimbTogether.Game.World
                 first.SetAsCurrentLevel();
                 var rot = first.GetSpawnPositionTransform().rotation;
                 var pos = first.GetSpawnPosition();
-                if (group) pos = GroupTransit.Spread(pos, rot);
                 EndHold();
                 ENT_Player.playerObject.Teleport(pos, rot);
             }
@@ -344,7 +336,6 @@ namespace ClimbTogether.Game.World
                 try { wl.UnloadPreviousLevels(); } catch (Exception e) { CtLog.Warn("[World] UnloadPreviousLevels after branch switch: " + e.Message); }
                 WorldLoader.SkyboxManager.UnloadSkyboxes();
             }
-            if (group) GroupTransit.OnGroupSwitched(b);
             yield return new WaitForSeconds(0.3f);
             if (g != null && g.unparentAndDestroyAfterSwitch) UnityEngine.Object.Destroy(g.gameObject);
         }
@@ -364,11 +355,17 @@ namespace ClimbTogether.Game.World
             Streaming.RebuildMaps(wl);
             foreach (var p in PlayerRegistry.All)
             {
-                if (p == null || !p.Alive) continue;
-                var li = Streaming.LevelInfoOf(p);
+                if (p == null) continue;
+                var li = p.Alive ? Streaming.LevelInfoOf(p) : DeathLevelInfo(wl, p);
                 if (li != null && li.branch == b) return true;
             }
             return false;
+        }
+
+        private static LevelInfo DeathLevelInfo(WorldLoader wl, NetPlayer p)
+        {
+            if (p.DeathLevel == LevelSpace.NoLevel || !LevelChain.TryGetLevel(p.DeathLevel, out var lvl) || lvl == null) return null;
+            return LevelChain.FindLevelInfo(wl, lvl);
         }
 
         public static void SafeDeleteOthers(WorldLoader wl, Func<BranchInfo, bool> keep, bool ignoreCurrentLevel)
@@ -379,7 +376,7 @@ namespace ClimbTogether.Game.World
             {
                 var b = list[i];
                 if (b == null || keep(b)) continue;
-                if (Occupied(wl, b)) { CtLog.Info($"[World] keeping branch {b.id}: a player is in it"); continue; }
+                if (Occupied(wl, b)) { CtLog.Info($"[World] keeping branch {b.id}: a player is in it or died in it"); continue; }
                 CtLog.Info($"[World] pruning branch {b.id}");
                 wl.DeleteBranch(b, ignoreCurrentLevel);
             }

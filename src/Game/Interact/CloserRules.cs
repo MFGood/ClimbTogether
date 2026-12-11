@@ -108,11 +108,18 @@ namespace ClimbTogether.Game.Interact
             if (go.GetComponentInChildren<DEN_Deathwall>(true) != null) return true;
             foreach (var col in go.GetComponentsInChildren<Collider>(true))
             {
-                if (col.isTrigger || col.name.IndexOf("block", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (col.isTrigger || col.name.IndexOf("block", StringComparison.OrdinalIgnoreCase) < 0 || !ActiveBelow(col.transform, go.transform)) continue;
                 var rend = col.GetComponent<Renderer>();
                 if (rend == null || !rend.enabled) return true;
             }
             return false;
+        }
+
+        private static bool ActiveBelow(Transform t, Transform root)
+        {
+            for (; t != null && t != root; t = t.parent)
+                if (!t.gameObject.activeSelf) return false;
+            return true;
         }
 
         internal static IEnumerable<UnityEventBase> Relayed(UnityEventBase ev, int i, UnityEngine.Object target, string m, Rules r)

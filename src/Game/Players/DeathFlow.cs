@@ -100,31 +100,6 @@ namespace ClimbTogether.Game.Players
             return new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 0.7f;
         }
 
-        internal static Func<bool> HoldAssignments;
-
-        internal static List<byte> RebaseDead(Func<ushort, bool> inNewBranch, ushort baseLevel)
-        {
-            var changed = new List<byte>();
-            foreach (var kv in _dead)
-            {
-                var d = kv.Value;
-                bool moved = false;
-                if (!inNewBranch(d.Level)) { d.Level = baseLevel; d.Local = Vector3.zero; moved = true; }
-                if (d.Assigned && !inNewBranch(d.AssignedLevel)) { d.Assigned = false; moved = true; }
-                if (moved) changed.Add(kv.Key);
-            }
-            if (changed.Count > 0) BroadcastRoster();
-            return changed;
-        }
-
-        internal static bool CancelPending(Func<ushort, bool> keep)
-        {
-            if (!_hasPending || (keep != null && keep(_pending.Level))) return false;
-            CtLog.Info($"[Players] pending respawn in level {_pending.Level} cancelled: the team moved to another branch");
-            _hasPending = false;
-            return true;
-        }
-
         public static void ResetRun()
         {
             _dead.Clear(); _allDeadSince = -1f; _gameOverSent = false; RespawnRule.Clear();
@@ -272,7 +247,7 @@ namespace ClimbTogether.Game.Players
                 return;
             }
             var e = PlayerRegistry.Get(ctx.Sender);
-            if (e != null) e.Alive = false;
+            if (e != null) { e.Alive = false; e.DeathLevel = m.Level; }
             if (!ctx.IsLocal) CtLog.Info($"[Players] {e?.Name ?? ("#" + ctx.Sender)} died ({m.Type})");
             if (!Net.IsHost) return;
             _dead[ctx.Sender] = new DeadInfo { Type = m.Type ?? "", Level = m.Level, Local = m.LocalPos };
@@ -388,7 +363,6 @@ namespace ClimbTogether.Game.Players
             }
 
             if (!RespawnButtonMath.AutomaticBreakroomRespawn(CtConfig.EffectiveRespawnMethod)) return;
-            if (HoldAssignments != null && HoldAssignments()) return;
             foreach (var kv in _dead)
             {
                 var d = kv.Value;

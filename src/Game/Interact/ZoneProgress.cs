@@ -38,6 +38,14 @@ namespace ClimbTogether.Game.Interact
                     if (zi < 0 || si < 0) return Verdict.Unknown;
                     return si > zi ? Verdict.Passed : si < zi ? Verdict.NotPassed : Verdict.Unknown;
                 }
+                for (var b = zli.branch; b != null; b = b.parent)
+                {
+                    var split = b.parentLevel;
+                    if (split?.branch != pli.branch) continue;
+                    int pi = pli.branch.levelTracker.IndexOf(pli), si = pli.branch.levelTracker.IndexOf(split);
+                    if (pi < 0 || si < 0) return Verdict.Unknown;
+                    return pi > si ? Verdict.Passed : Verdict.NotPassed;
+                }
                 return Verdict.Unknown;
             }
             catch (Exception e) { CtLog.Debug("[Doors] progress: " + e.Message); return Verdict.Unknown; }

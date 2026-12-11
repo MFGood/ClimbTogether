@@ -20,6 +20,13 @@ namespace ClimbTogether
         internal static Plugin Instance;
         internal static Harmony Harmony;
 
+        internal static void StartRoutine(System.Collections.IEnumerator r)
+        {
+            var gm = CL_GameManager.gMan;
+            if (gm != null && gm.isActiveAndEnabled) gm.StartCoroutine(r);
+            else if (Instance != null) Instance.StartCoroutine(r);
+        }
+
         private void Awake()
         {
             Instance = this;

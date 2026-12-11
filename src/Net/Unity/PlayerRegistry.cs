@@ -12,6 +12,7 @@ namespace ClimbTogether.Networking
         public bool Alive;
         public Vector3 Position;
         public ushort Level;
+        public ushort DeathLevel;
         public float Ascent;
         public GameObject TargetObject;
         public GameEntity Entity;

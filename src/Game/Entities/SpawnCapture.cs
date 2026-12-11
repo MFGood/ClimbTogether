@@ -160,6 +160,25 @@ namespace ClimbTogether.Game.Entities
             => SpawnCapture.Transpile(instructions, __originalMethod);
     }
 
+    [HarmonyPatch(typeof(DEN_GantryTurret), nameof(DEN_GantryTurret.DroneCheck))]
+    internal static class GantryDroneCheckPatch
+    {
+        private static bool Prefix() => !Net.IsClient;
+    }
+
+    [HarmonyPatch]
+    internal static class GantryDroneSpawnPatch
+    {
+        private static MethodBase TargetMethod()
+        {
+            var inner = GatedSpawnersPatch.FindNested(typeof(DEN_GantryTurret), t => t.Name.Contains("SpawnDrone"));
+            return inner != null ? AccessTools.Method(inner, "MoveNext") : null;
+        }
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
+            => SpawnCapture.Transpile(instructions, __originalMethod);
+    }
+
     [HarmonyPatch]
     internal static class WaveZonePatches
     {

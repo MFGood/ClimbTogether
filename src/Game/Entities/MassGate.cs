@@ -143,7 +143,7 @@ namespace ClimbTogether.Game.Entities
                 }
                 return;
             }
-            if (!session && chased != null && chased.Peer != peer)
+            if (!session && chased != null && chased.Peer != peer && !RaisesBehind(f, chased, cmd, v))
             {
                 Ignored++;
                 CtLog.Info($"[Entities] mass {cmd}({v:0.##}) from #{peer} ignored: mass chases {chased}");
@@ -235,6 +235,13 @@ namespace ClimbTogether.Game.Entities
                 }
             }
             finally { _applying = false; }
+        }
+
+        private static bool RaisesBehind(DEN_DeathFloor f, NetPlayer chased, MassCmd cmd, float v)
+        {
+            if (cmd != MassCmd.SetHeight && cmd != MassCmd.MoveToHeight) return false;
+            float worldY = v + LevelSpace.WorldOffset().y;
+            return worldY > f.transform.position.y && worldY <= chased.Position.y - PlayerClearance;
         }
 
         public const float PlayerClearance = 3f;

@@ -97,7 +97,7 @@ namespace ClimbTogether.Game.Players
                     CtLog.Info("[Admin] respawn ignored: the local player is not dead");
                 else CtLog.Info($"[Admin] host respawns the local player next to {NameOf(m.Anchor)} (slot {m.Slot})");
             }
-            else if (m.Kind == KTeleport) GroupTransit.StartRoutine(TeleportRoutine(m, spot));
+            else if (m.Kind == KTeleport) Plugin.StartRoutine(TeleportRoutine(m, spot));
         }
 
         private static IEnumerator TeleportRoutine(AdminMoveMsg m, Func<Vector3?> spot)

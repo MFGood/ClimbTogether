@@ -152,6 +152,12 @@ namespace ClimbTogether.Game.Interact
         private static void Postfix(CL_Handhold __instance, float amount) { if (Net.Active) Handholds.AfterHammer(__instance, amount); }
     }
 
+    [HarmonyPatch(typeof(CL_Handhold), nameof(CL_Handhold.Interact))]
+    internal static class Patch_CL_Handhold_Interact
+    {
+        private static void Postfix(CL_Handhold __instance, Clickable.InteractionInfo info) { if (Net.Active) Handholds.AfterGrab(__instance, info); }
+    }
+
     [HarmonyPatch(typeof(CL_Handhold), nameof(CL_Handhold.StopInteract))]
     internal static class Patch_CL_Handhold_StopInteract
     {
