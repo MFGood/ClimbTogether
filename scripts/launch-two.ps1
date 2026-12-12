@@ -6,6 +6,7 @@ param(
     [int]$Width = 1280,
     [int]$Height = 720,
     [int]$Fps = 10,
+    [int]$Clients = 1,
     [string]$ExtraArgs = '',
     [switch]$HostOnly,
     [switch]$SinglePlayer,
@@ -62,5 +63,9 @@ Start-Instance 'host' "-ct-local -ct-port $Port -ct-host -ct-name Host"
 if ($HostOnly) { return }
 Write-Host "Waiting $DelaySeconds s for the host to start listening..."
 Start-Sleep -Seconds $DelaySeconds
-Start-Instance 'client' "-ct-nosteam -ct-port $Port -ct-join 127.0.0.1:$Port -ct-name Client"
+for ($c = 1; $c -le $Clients; $c++) {
+    $suffix = if ($c -eq 1) { '' } else { "$c" }
+    if ($c -gt 1) { Start-Sleep -Seconds 3 }
+    Start-Instance "client$suffix" "-ct-nosteam -ct-port $Port -ct-join 127.0.0.1:$Port -ct-name Client$suffix"
+}
 Write-Host "Unity logs: $logDir   BepInEx log: $(Join-Path $ProfileDir 'BepInEx\LogOutput.log')"

@@ -45,6 +45,8 @@ namespace ClimbTogether.Game.Interact
         public static bool Prefix(UT_TriggerZone zone, Collider other, bool enter, out int state)
         {
             bool vanilla;
+            state = 0;
+            if (World.HadalDiverSync.IgnoresCollider(zone, other)) return false;
             try { vanilla = Doors.ZoneTrigger(zone, other, enter); }
             catch (Exception e) { CtLog.Error("[Doors] zone " + (enter ? "enter" : "exit"), e); vanilla = true; }
             state = 0;

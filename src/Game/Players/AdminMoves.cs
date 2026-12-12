@@ -13,7 +13,7 @@ namespace ClimbTogether.Game.Players
 {
     internal static class AdminMoves
     {
-        internal const byte KRespawn = 1, KTeleport = 2;
+        internal const byte KRespawn = 1, KTeleport = 2, KFollow = 3;
         public static int Sent, Applied;
 
         public static void Init()
@@ -50,7 +50,7 @@ namespace ClimbTogether.Game.Players
                 string name = NameOf(peer);
                 if (p == null) { skipped.Add(name + " (not in game)"); continue; }
                 if (kind == KRespawn && p.Alive) { skipped.Add(name + " (alive)"); continue; }
-                if (kind == KTeleport && !p.Alive) { skipped.Add(name + " (dead: use ct_respawn)"); continue; }
+                if (kind != KRespawn && !p.Alive) { skipped.Add(name + " (dead: use ct_respawn)"); continue; }
                 var msg = new AdminMoveMsg { Kind = kind, Anchor = anchor, Slot = (byte)Mathf.Min(slot++, 7), Level = level, LocalPos = local };
                 if (kind == KRespawn) DeathFlow.MarkAdminRespawn(peer);
                 if (peer == Net.LocalPeer) Apply(msg);
@@ -59,7 +59,7 @@ namespace ClimbTogether.Game.Players
                 moved.Add(peer);
                 done.Add(name);
             }
-            string what = kind == KRespawn ? "respawning" : "teleporting";
+            string what = kind == KRespawn ? "respawning" : kind == KFollow ? "bringing" : "teleporting";
             string s = done.Count > 0 ? $"{what} {string.Join(", ", done)} next to {NameOf(anchor)}" : $"nobody to move next to {NameOf(anchor)}";
             if (skipped.Count > 0) s += " (skipped " + string.Join(", ", skipped) + ")";
             CtLog.Info("[Admin] " + s);
@@ -97,7 +97,7 @@ namespace ClimbTogether.Game.Players
                     CtLog.Info("[Admin] respawn ignored: the local player is not dead");
                 else CtLog.Info($"[Admin] host respawns the local player next to {NameOf(m.Anchor)} (slot {m.Slot})");
             }
-            else if (m.Kind == KTeleport) Plugin.StartRoutine(TeleportRoutine(m, spot));
+            else if (m.Kind == KTeleport || m.Kind == KFollow) Plugin.StartRoutine(TeleportRoutine(m, spot));
         }
 
         private static IEnumerator TeleportRoutine(AdminMoveMsg m, Func<Vector3?> spot)
@@ -120,6 +120,7 @@ namespace ClimbTogether.Game.Players
             me.SetPlayerRotation(new Vector3(0f, yaw, 0f));
             LocalPlayerSync.ForceResend();
             CtLog.Info($"[Admin] host teleported the local player next to {NameOf(m.Anchor)} at {s.Value} (level {LevelSpace.ToLocal(s.Value, out _)})");
+            if (m.Kind == KFollow) World.FollowHost.AfterBroughtToHost(NameOf(m.Anchor));
         }
 
         private static Vector3? AnchorWorld(AdminMoveMsg m)

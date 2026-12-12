@@ -63,6 +63,12 @@ namespace ClimbTogether.Game.Interact
             }
             if (Net.IsClient)
             {
+                if (HostOnlyTriggers.Is(b))
+                {
+                    ClientBlocked++;
+                    Note($"{how} hit on host-only shortcut trigger '{b.name}' ({id}): ignored here");
+                    return false;
+                }
                 if (kind == ImpactKind.Projectile && !OwnProjectile(_proj))
                 {
                     ClientBlocked++;

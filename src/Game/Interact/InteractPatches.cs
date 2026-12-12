@@ -182,6 +182,7 @@ namespace ClimbTogether.Game.Interact
         private static bool Prefix(CL_Button __instance, out Clickables.PressState __state)
         {
             __state = default;
+            if (HostOnlyTriggers.BlocksLocal(__instance)) { HostOnlyTriggers.Refuse(__instance); return false; }
             if (!Hatches.BeforePress(__instance)) return false;
             if (!Lifts.BeforePress(__instance)) return false;
             if (!DoorSwitches.BeforePress(__instance)) return false;

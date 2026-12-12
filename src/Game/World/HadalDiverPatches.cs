@@ -49,6 +49,22 @@ namespace ClimbTogether.Game.World
         }
     }
 
+    [HarmonyPatch(typeof(DEN_HadalDiver), nameof(DEN_HadalDiver.PullPlayerToTail))]
+    internal static class Patch_DEN_HadalDiver_PullPlayerToTail
+    {
+        private static void Postfix() => HadalDiverSync.OnPullToTail();
+    }
+
+    [HarmonyPatch(typeof(UT_InstantDeath), "OnTriggerEnter")]
+    internal static class Patch_UT_InstantDeath_OnTriggerEnter_Diver
+    {
+        private static bool Prefix(UT_InstantDeath __instance, UnityEngine.Collider other)
+        {
+            try { return !HadalDiverSync.SparesFromKillFloor(__instance, other); }
+            catch (Exception e) { CtLog.Error("[Diver] kill floor", e); return true; }
+        }
+    }
+
     [HarmonyPatch(typeof(UT_BranchGenerator), nameof(UT_BranchGenerator.MovePlayerIntoBranch))]
     internal static class Patch_UT_BranchGenerator_MovePlayerIntoBranch
     {

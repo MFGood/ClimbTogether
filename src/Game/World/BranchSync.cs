@@ -160,6 +160,12 @@ namespace ClimbTogether.Game.World
             if (!_createdMsg.TryGetValue(generator, out var msg) || wl == null) return false;
             var b = FindBranch(wl, msg.BranchId);
             var chunk = b != null ? LevelChain.HostBranchChunk(b) : null;
+            if (chunk == null && b != null)
+            {
+                Net.Send(msg, Target.ToPeer(peer));
+                CtLog.Info($"[World] branch request for {generator}: branch {msg.BranchId} exists here without a sendable chunk; resent its announcement to peer {peer}");
+                return true;
+            }
             if (chunk == null) { CtLog.Info($"[World] branch request for {generator}: branch {msg.BranchId} is gone here; generating it again"); return false; }
             Net.Send(new ChainChunkMsg { RunId = RunLifecycle.RunId, Chunk = chunk }, Target.ToPeer(peer));
             Net.Send(msg, Target.ToPeer(peer));
@@ -324,6 +330,7 @@ namespace ClimbTogether.Game.World
                 ENT_Player.playerObject.Teleport(pos, rot);
             }
             EndHold();
+            if (g.deleteRootBranch || g.deleteRootLevelAfterTeleporting) FollowHost.MarkPrune(branchId);
             if (g.switchToBranchAfterGenerating)
             {
                 if (g.deleteRootBranch) wl.DeleteOtherBranches(b.id);
@@ -339,6 +346,8 @@ namespace ClimbTogether.Game.World
             yield return new WaitForSeconds(0.3f);
             if (g != null && g.unparentAndDestroyAfterSwitch) UnityEngine.Object.Destroy(g.gameObject);
         }
+
+        internal static bool HostGenerated(BranchInfo b) => b != null && _branchOf.ContainsValue(b.id);
 
         internal static BranchInfo FindBranch(WorldLoader wl, string id)
         {

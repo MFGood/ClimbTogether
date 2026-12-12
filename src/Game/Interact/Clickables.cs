@@ -104,6 +104,7 @@ namespace ClimbTogether.Game.Interact
         {
             bool lift = b != null && Lifts.IsLiftButton(b);
             if (b == null || !(b.CanInteract() || (lift && !Cooldown(b))) || !InteractScope.InRange(sender, b.transform.position, range)) { Denied++; return false; }
+            if (HostOnlyTriggers.HostDenies(b)) { Denied++; return false; }
             bool seal = Hatches.IsSeal(b);
             if (seal && !Hatches.HostMayPress(b, sender)) { Denied++; return false; }
             if (lift && !Lifts.HostMayPress(b, sender)) { Denied++; return false; }
@@ -126,6 +127,7 @@ namespace ClimbTogether.Game.Interact
         {
             var b = InteractScope.Resolve<CL_Button>(m.Id);
             if (b == null || Computers.IsLocalOnly(b)) return;
+            HostOnlyTriggers.OpenForHost(b);
             int pressesBefore = Presses(b);
             using (InteractScope.Apply())
             {
@@ -178,6 +180,12 @@ namespace ClimbTogether.Game.Interact
                 if (m.Start)
                 {
                     if (!InteractScope.InRange(ctx.Sender, hb.transform.position, 10f)) return;
+                    if (HostOnlyTriggers.HostDenies(hb))
+                    {
+                        Denied++;
+                        Net.Send(new HoldDenied { Id = m.Id }, Target.ToPeer(ctx.Sender));
+                        return;
+                    }
                     if (_holders.TryGetValue(m.Id, out var other) && other != ctx.Sender && !hb.canTwoHand)
                     {
                         Denied++;
@@ -198,6 +206,7 @@ namespace ClimbTogether.Game.Interact
                 return;
             }
             if (!ctx.FromHost) return;
+            if (m.Start) HostOnlyTriggers.OpenForHost(hb);
             ApplyHold(hb, m.Start, m.Value);
         }
 
@@ -241,6 +250,7 @@ namespace ClimbTogether.Game.Interact
             if (Net.IsHost) { if (!_holders.TryGetValue(m.Id, out var h) || h != ctx.Sender) return; }
             else if (!ctx.FromHost) return;
             var lv = InteractScope.Resolve<CL_HoldLever>(m.Id);
+            if (lv != null && Net.IsClient) HostOnlyTriggers.OpenForHost(lv);
             if (lv != null && !_localLevers.ContainsKey(m.Id)) Levers.SetRemote(lv, m.Angle);
         }
 
