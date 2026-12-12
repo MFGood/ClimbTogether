@@ -111,7 +111,7 @@ namespace ClimbTogether.Game.Interact
             return true;
         }
 
-        private static List<CloseTarget> Doorish(List<CloseTarget> l)
+        internal static List<CloseTarget> Doorish(List<CloseTarget> l)
         {
             l.RemoveAll(t => !DoorwayGeometry.DoorSized(t.Door, out _));
             return l;
@@ -201,6 +201,7 @@ namespace ClimbTogether.Game.Interact
                     ? DoorwayRule.Blockers(d, players, null, null)
                     : DoorwayRule.Blockers(d, players, presserPos, sw);
                 if (doorwayOnly) blockers.RemoveAll(b => b.Value != DoorwayBlock.InDoorway);
+                else AddBehind(t.Door, d, players, presser, DoorwayRule.PresserSide(d, presserPos, sw), blockers);
                 detail.Append($"{t.Door.name}: {d} presserSide={(doorwayOnly ? 0 : DoorwayRule.PresserSide(d, presserPos, sw))}");
                 foreach (var p in players)
                     detail.Append($" [{(names.TryGetValue(p.Peer, out var pn) ? pn : "#" + p.Peer)}@({p.Pos.X:0.0},{p.Pos.Y:0.0},{p.Pos.Z:0.0}) side={DoorwayRule.SideOf(d, p.Pos)}{(p.Alive ? "" : " dead")}{(p.Known ? "" : " unknown")}]");
@@ -217,6 +218,32 @@ namespace ClimbTogether.Game.Interact
             if (v.InDoorway.Count + v.FarSide.Count > 0) v.Text = DoorwayRule.WaitText(v.InDoorway, v.FarSide);
             v.Detail = detail.ToString();
             return v;
+        }
+
+        private static void AddBehind(Component door, Doorway d, List<DoorwayPlayer> players, byte presser, int presserSide, List<KeyValuePair<byte, DoorwayBlock>> blockers)
+        {
+            if (presserSide == 0) return;
+            ushort level = LevelSpace.LevelOf(door.transform);
+            if (level == LevelSpace.NoLevel) return;
+            var bounds = WorldBounds(d);
+            foreach (var p in players)
+            {
+                if (p.Peer == presser || !p.Alive || !p.Known || DoorwayRule.SideOf(d, p.Pos) == presserSide) continue;
+                if (blockers.Exists(b => b.Key == p.Peer)) continue;
+                if (ZoneProgress.Passed(level, bounds, PlayerRegistry.Get(p.Peer)) == ZoneProgress.Verdict.NotPassed)
+                    blockers.Add(new KeyValuePair<byte, DoorwayBlock>(p.Peer, DoorwayBlock.FarSide));
+            }
+        }
+
+        private static Bounds WorldBounds(Doorway d)
+        {
+            var ext = Vector3.zero;
+            for (int i = 0; i < 3; i++)
+            {
+                var a = DoorwayGeometry.U(d.Axis(i));
+                ext += new Vector3(Mathf.Abs(a.x), Mathf.Abs(a.y), Mathf.Abs(a.z)) * d.HalfOf(i);
+            }
+            return new Bounds(DoorwayGeometry.U(d.Center), ext * 2f);
         }
 
         private static List<DoorwayPlayer> Players(out Dictionary<byte, string> names)

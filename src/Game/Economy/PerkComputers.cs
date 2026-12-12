@@ -11,8 +11,12 @@ namespace ClimbTogether.Game.Economy
     {
         internal static readonly AccessTools.FieldRef<App_PerkPage, OS_Manager> PageOs = AccessTools.FieldRefAccess<App_PerkPage, OS_Manager>("os");
         internal static readonly AccessTools.FieldRef<App_PerkPage, PcgRandom> PageRng = AccessTools.FieldRefAccess<App_PerkPage, PcgRandom>("rng");
+        private static readonly AccessTools.FieldRef<App_PerkPage, List<App_PerkPage_Card>> PageCards = AccessTools.FieldRefAccess<App_PerkPage, List<App_PerkPage_Card>>("cards");
+        private static readonly AccessTools.FieldRef<App_PerkPage, App_PerkPage_Card> PageSelected = AccessTools.FieldRefAccess<App_PerkPage, App_PerkPage_Card>("selectedCard");
+        private static readonly AccessTools.FieldRef<App_PerkPage, bool> PageFulfilled = AccessTools.FieldRefAccess<App_PerkPage, bool>("fullfilled");
+        private static readonly AccessTools.FieldRef<App_PerkPage, int> PageLastRoaches = AccessTools.FieldRefAccess<App_PerkPage, int>("lastRoaches");
         private static readonly HashSet<int> _reseeded = new HashSet<int>();
-        public static int LocalFlags, Reseeded;
+        public static int LocalFlags, Reseeded, KeptSelections;
 
         public static void Reset() => _reseeded.Clear();
 
@@ -51,7 +55,26 @@ namespace ClimbTogether.Game.Economy
             using (Net.Suppress()) CL_GameManager.SetGameFlag(name, state, data, false, presession);
         }
 
-        public static string Describe() => $"perkComputers localFlags={LocalFlags} reseeded={Reseeded}";
+        internal static bool KeepSelection(App_PerkPage page)
+        {
+            var cards = PageCards(page);
+            var sel = PageSelected(page);
+            int roaches = CL_GameManager.GetRoaches();
+            if (PageFulfilled(page) || cards == null || cards.Count == 0 || PageLastRoaches(page) == roaches) return false;
+            if (sel == null || sel == cards[0] || !cards.Contains(sel) || !sel.CanAfford()) return false;
+            foreach (var c in cards)
+            {
+                if (c != sel) c.DeselectCard();
+                c.UpdateCard();
+            }
+            CtLog.Info($"[Economy] perk computer: shared roaches {PageLastRoaches(page)} -> {roaches}, kept the chosen card {sel.perk?.id} instead of jumping back to {cards[0].perk?.id}");
+            PageLastRoaches(page) = roaches;
+            page.UpdateRefreshUI();
+            KeptSelections++;
+            return true;
+        }
+
+        public static string Describe() => $"perkComputers localFlags={LocalFlags} reseeded={Reseeded} keptSelections={KeptSelections}";
     }
 
 
@@ -91,6 +114,12 @@ namespace ClimbTogether.Game.Economy
             PerkComputers.SwapOut(PerkComputers.ComputerOf(__instance), __state);
             return __exception;
         }
+    }
+
+    [HarmonyPatch(typeof(App_PerkPage), "Update")]
+    internal static class Patch_App_PerkPage_Update_KeepSelection
+    {
+        private static bool Prefix(App_PerkPage __instance) => !Net.Active || !PerkComputers.KeepSelection(__instance);
     }
 
     [HarmonyPatch(typeof(OS_Computer_Interface), "Start")]

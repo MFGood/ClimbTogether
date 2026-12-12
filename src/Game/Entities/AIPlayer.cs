@@ -70,7 +70,7 @@ namespace ClimbTogether.Game.Entities
             if (ent is AIGameEntity ai && ai.target != null)
             {
                 var tp = ForTransform(ai.target);
-                if (tp != null && tp.Alive && tp.Entity != null) return tp;
+                if (tp != null && tp.Entity != null) return tp;
             }
             var n = PlayerRegistry.NearestAlive(comp.transform.position);
             return n != null && n.Entity != null ? n : null;

@@ -143,8 +143,8 @@ namespace ClimbTogether.Game.Entities
             if (!Net.Active || __instance == null || __instance.dead) return;
             var net = EntityNet.Of(__instance);
             if (net != null ? !net.HasAuthority : !Net.IsHost) return;
-            if (!Targeting.Due(__instance)) return;
             var cur = AIPlayer.ForTransform(__instance.target);
+            if ((cur == null || cur.Alive) && !Targeting.Due(__instance)) return;
             var n = PlayerRegistry.NearestAlive(__instance.transform.position);
             if (n == null || n.TargetObject == null || n == cur) return;
             if (cur != null && cur.Alive)

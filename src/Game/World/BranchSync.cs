@@ -217,6 +217,7 @@ namespace ClimbTogether.Game.World
             finally { wl.currentBranch = saved; }
             var bi = FindBranch(wl, sel.id);
             if (bi != null) _generatorOf[bi] = sel;
+            if (g.deleteRootBranch || g.deleteRootLevelAfterTeleporting) FollowHost.MarkPrune(sel.id);
             return true;
         }
 

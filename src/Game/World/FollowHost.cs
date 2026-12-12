@@ -19,7 +19,7 @@ namespace ClimbTogether.Game.World
         private static readonly Dictionary<byte, float> _outSince = new Dictionary<byte, float>();
         private static readonly Dictionary<byte, float> _nextTry = new Dictionary<byte, float>();
         private static readonly HashSet<byte> _warned = new HashSet<byte>();
-        private static readonly HashSet<string> _prune = new HashSet<string>();
+        private static readonly Dictionary<string, HashSet<string>> _prune = new Dictionary<string, HashSet<string>>();
         private static float _nextTick, _nextPrune;
         public static int Warnings, Moves, Prunes;
 
@@ -39,8 +39,14 @@ namespace ClimbTogether.Game.World
 
         public static void MarkPrune(string branchId)
         {
-            if (!Net.Active || string.IsNullOrEmpty(branchId)) return;
-            if (_prune.Add(branchId)) CtLog.Info($"[Follow] branch {branchId} replaces the path it left: other branches are pruned once nobody is in them");
+            if (!Net.Active || string.IsNullOrEmpty(branchId) || _prune.ContainsKey(branchId)) return;
+            var left = new HashSet<string>();
+            var wl = WorldLoader.instance;
+            if (wl != null)
+                foreach (var x in WorldAccess.Branches(wl))
+                    if (x != null && !string.IsNullOrEmpty(x.id) && x.id != branchId) left.Add(x.id);
+            _prune[branchId] = left;
+            CtLog.Info($"[Follow] branch {branchId} replaces the path it left ({(left.Count > 0 ? string.Join(", ", left) : "nothing else loaded")}): those are pruned once nobody is in them");
         }
 
         public static void Update()
@@ -70,7 +76,7 @@ namespace ClimbTogether.Game.World
             }
             float delay = _delay.Value;
             if (!_armed || delay <= 0f) return;
-            bool prune = _prune.Contains(b.id);
+            bool prune = _prune.ContainsKey(b.id);
             foreach (var peer in RunLifecycle.Followers)
             {
                 var p = PlayerRegistry.Get(peer);
@@ -116,15 +122,15 @@ namespace ClimbTogether.Game.World
             var wl = WorldLoader.instance;
             if (wl == null || !wl.gameObject.activeInHierarchy || !WorldLoader.isLoaded || CL_GameManager.IsLoading()) return;
             var cur = wl.currentBranch;
-            if (cur == null || !_prune.Contains(cur.id)) return;
+            if (cur == null || !_prune.TryGetValue(cur.id, out var left) || left.Count == 0) return;
             var me = PlayerRegistry.Local;
             if (me != null && me.Alive && Streaming.LevelInfoOf(me)?.branch != cur) return;
             bool any = false;
             foreach (var x in WorldAccess.Branches(wl))
-                if (x != null && x != cur && x.levelTracker != null && x.levelTracker.Count > 0 && !BranchSync.Occupied(wl, x)) { any = true; break; }
+                if (x != null && x != cur && left.Contains(x.id) && x.levelTracker != null && x.levelTracker.Count > 0 && !BranchSync.Occupied(wl, x)) { any = true; break; }
             if (!any) return;
             Prunes++;
-            BranchSync.SafeDeleteOthers(wl, x => x == cur, ignoreCurrentLevel: false);
+            BranchSync.SafeDeleteOthers(wl, x => x == cur || !left.Contains(x.id), ignoreCurrentLevel: false);
         }
 
         public static string Describe() =>

@@ -13,10 +13,10 @@ namespace ClimbTogether.Game.World
 
         private static readonly Dictionary<int, bool> _localRadius = new Dictionary<int, bool>();
         private static readonly Dictionary<int, bool> _localZone = new Dictionary<int, bool>();
-        public static int ProxyZoneSkips, KillFloorsIgnored, TailPlacements;
+        public static int ProxyZoneSkips, KillFloorsIgnored;
         private const float PullGraceSeconds = 45f;
         private static float _pullAt = -1f;
-        private static int _exitScope;
+        private static int _exitScope, _ride;
 
         public static bool InExit => _exitScope > 0;
 
@@ -26,6 +26,7 @@ namespace ClimbTogether.Game.World
             _localZone.Clear();
             _exitScope = 0;
             _pullAt = -1f;
+            _ride++;
         }
 
         private static uint RunId => RunLifecycle.CurrentRunId;
@@ -78,98 +79,44 @@ namespace ClimbTogether.Game.World
         {
             if (!Net.Active) return;
             _pullAt = Time.time;
-            CtLog.Info("[Diver] the local player is pulled to the tail: falling kill floors spare them until they ride the diver");
-            Plugin.StartRoutine(DeliverToTail(_pullAt));
+            CtLog.Info("[Diver] the local player is pulled to the tail: falling kill floors spare them until they reach it");
+            Plugin.StartRoutine(WatchRide(++_ride));
         }
 
-        private static IEnumerator DeliverToTail(float pullAt)
+        private static IEnumerator WatchRide(int ride)
         {
-            int placed = 0, riding = 0;
-            while (_pullAt == pullAt && Time.time - pullAt < 120f)
+            bool riding = false;
+            float t0 = Time.time;
+            while (_ride == ride && Time.time - t0 < 180f)
             {
                 yield return new WaitForSeconds(0.2f);
                 var d = DEN_HadalDiver.instance;
                 var me = ENT_Player.GetPlayer();
-                var wl = WorldLoader.instance;
-                if (d == null || !d.gameObject.activeInHierarchy || me == null || me.dead || DeathFlow.LocalDead) yield break;
-                if (wl != null && !wl.gameObject.activeInHierarchy) yield break;
+                if (d == null || me == null || me.dead || DeathFlow.LocalDead) yield break;
                 var loader = d.GetComponent<UT_ChamberLoader>();
                 if (loader != null && GameFields.ChamberLoaderSpawned != null && GameFields.ChamberLoaderSpawned(loader) != null)
                 {
-                    Plugin.StartRoutine(DeliverToExit(d));
+                    Plugin.StartRoutine(GuardDomain(d, loader, ride));
                     yield break;
                 }
+                if (riding || !d.gameObject.activeInHierarchy) continue;
                 var tail = TailRadius(d);
-                if (tail == null) continue;
-                float dist = Vector3.Distance(me.transform.position, tail.transform.position);
-                bool reached = GameFields.TriggerRadiusHasRun(tail);
-                if (reached && dist <= 25f)
-                {
-                    if (++riding >= 10)
-                    {
-                        CtLog.Info($"[Diver] the local player rides the diver ({dist:0} m from the tail)");
-                        Plugin.StartRoutine(DeliverToExit(d));
-                        yield break;
-                    }
-                    continue;
-                }
-                riding = 0;
-                if (placed >= 3 || dist > 60f || dist <= 25f) continue;
-                placed++;
-                TailPlacements++;
-                var at = tail.transform.position + Vector3.up;
-                me.Teleport(at);
-                me.ResetFallingHeight();
-                CtLog.Info($"[Diver] placed the local player on the diver's tail ({dist:0} m away, radius {(reached ? "already reached" : "not reached yet")}, placement {placed})");
+                if (tail == null || !GameFields.TriggerRadiusHasRun(tail)) continue;
+                riding = true;
+                CtLog.Info($"[Diver] the local player reached the tail ({Vector3.Distance(me.transform.position, tail.transform.position):0} m): riding the diver");
             }
         }
 
-        private static IEnumerator DeliverToExit(DEN_HadalDiver d)
+        private static IEnumerator GuardDomain(DEN_HadalDiver d, UT_ChamberLoader loader, int ride)
         {
-            var loader = d != null ? d.GetComponent<UT_ChamberLoader>() : null;
-            float t0 = Time.time, domainAt = -1f;
-            while (d != null && Time.time - t0 < 180f)
+            CtLog.Info("[Diver] the local player entered the diver domain: no fall death until the exit");
+            while (d != null && _ride == ride)
             {
-                yield return new WaitForSeconds(0.2f);
                 var me = ENT_Player.GetPlayer();
-                if (d == null || me == null || me.dead || DeathFlow.LocalDead) yield break;
-                bool inDomain = loader != null && GameFields.ChamberLoaderSpawned != null && GameFields.ChamberLoaderSpawned(loader) != null;
-                if (!inDomain) continue;
+                if (me == null || me.dead || DeathFlow.LocalDead) yield break;
+                if (loader == null || GameFields.ChamberLoaderSpawned(loader) == null) yield break;
                 me.ResetFallingHeight();
-                if (domainAt < 0f) { domainAt = Time.time; CtLog.Info("[Diver] the local player entered the diver domain: no fall death until the exit"); }
-                FindExit(d, out var zone, out var radius);
-                if (radius == null || GameFields.TriggerRadiusHasRun(radius)) continue;
-                bool dive = zone != null && zone.gameObject.activeInHierarchy;
-                if (!dive && Time.time - domainAt < 8f) continue;
-                if (radius.gameObject.activeInHierarchy && Vector3.Distance(me.transform.position, radius.transform.position) < radius.playerVicinity * 0.8f) continue;
-                if (zone != null && !GameFields.TriggerZoneHasRun(zone))
-                {
-                    GameFields.TriggerZoneHasRun(zone) = true;
-                    zone.onEnter.Invoke(me.transform);
-                }
-                if (!radius.gameObject.activeInHierarchy) continue;
-                TailPlacements++;
-                me.Teleport(radius.transform.position + Vector3.up * 0.5f);
-                me.ResetFallingHeight();
-                CtLog.Info($"[Diver] placed the local player at the diver's exit ({(dive ? "dive started" : "dive not started after 8 s")})");
-            }
-        }
-
-        private static void FindExit(DEN_HadalDiver d, out UT_TriggerZone zone, out UT_PlayerTriggerRadius radius)
-        {
-            zone = null; radius = null;
-            foreach (var r in d.GetComponentsInChildren<UT_PlayerTriggerRadius>(true))
-            {
-                if (r == null || r.enterEvent == null) continue;
-                for (int i = 0; i < r.enterEvent.GetPersistentEventCount(); i++)
-                    if (r.enterEvent.GetPersistentMethodName(i) == nameof(UT_HadalDiverController.ExitDiver)) radius = r;
-            }
-            foreach (var z in d.GetComponentsInChildren<UT_TriggerZone>(true))
-            {
-                if (z == null || z.onEnter == null) continue;
-                for (int i = 0; i < z.onEnter.GetPersistentEventCount(); i++)
-                    if (radius != null && ReferenceEquals(z.onEnter.GetPersistentTarget(i), radius.gameObject)) { zone = z; break; }
-                if (zone != null) break;
+                yield return new WaitForSeconds(0.2f);
             }
         }
 
@@ -189,6 +136,8 @@ namespace ClimbTogether.Game.World
             if (!Net.Active || _pullAt < 0f || kill == null || other == null || kill.type != "falling") return false;
             var d = DEN_HadalDiver.instance;
             if (d == null || !d.gameObject.activeInHierarchy || Time.time - _pullAt > PullGraceSeconds) { _pullAt = -1f; return false; }
+            var tail = TailRadius(d);
+            if (tail != null && GameFields.TriggerRadiusHasRun(tail)) return false;
             var p = other.GetComponentInParent<ENT_Player>();
             if (p == null || p != ENT_Player.GetPlayer()) return false;
             KillFloorsIgnored++;

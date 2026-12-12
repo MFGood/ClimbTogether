@@ -104,6 +104,12 @@ namespace ClimbTogether.Game.Players
         {
             var wl = WorldLoader.instance;
             if (wl != null && !wl.gameObject.activeInHierarchy) { CtLog.Warn("[Admin] teleport refused: this player is inside a chamber (world hidden)"); yield break; }
+            ushort anchorLevel = AnchorLevel(m);
+            if (m.Kind == KFollow && anchorLevel != LevelSpace.NoLevel && (!LevelChain.TryGetLevel(anchorLevel, out var al) || al == null))
+            {
+                CtLog.Warn($"[Admin] follow refused: {NameOf(m.Anchor)}'s level {anchorLevel} is not built here");
+                yield break;
+            }
             var start = ENT_Player.GetPlayer();
             float since = Time.unscaledTime;
             Vector3? s = null;

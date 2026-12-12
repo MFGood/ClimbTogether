@@ -28,6 +28,9 @@ namespace ClimbTogether.Game.Interact
             public int EnterFires, ExitFires;
             public bool ExitArmed;
             public List<UT_BranchGenerator> Generators;
+            public List<CloseTarget> Closes;
+            public string HeldText;
+            public float NextImplausibleLog;
             public readonly HashSet<byte> Generated = new HashSet<byte>();
             public readonly HashSet<byte> Entered = new HashSet<byte>();
             public readonly HashSet<byte> Inside = new HashSet<byte>();
@@ -83,13 +86,13 @@ namespace ClimbTogether.Game.Interact
                 if (ZoneRides.Classify(tz, out _, out _, out _)) continue;
                 bool enter = ClosesDoor(tz.onEnter), exit = ClosesDoor(tz.onExit);
                 if (!enter && !exit) continue;
-                Add(new Zone { Id = id, Level = level, Trigger = tz, Col = tz.GetComponent<Collider>(), GateEnter = enter, GateExit = exit, Generators = enter ? BranchGenerators(tz.onEnter) : null });
+                Add(new Zone { Id = id, Level = level, Trigger = tz, Col = tz.GetComponent<Collider>(), GateEnter = enter, GateExit = exit, Generators = enter ? BranchGenerators(tz.onEnter) : null, Closes = enter ? DoorSwitches.Doorish(DoorSwitchTargets.Collect(tz.onEnter)) : null });
                 n++;
             }
             foreach (var pr in root.GetComponentsInChildren<UT_PlayerTriggerRadius>(true))
             {
                 if (pr == null || !StaticIds.TryGet(pr.transform, out var id) || !id.IsStatic || !ClosesDoor(pr.enterEvent)) continue;
-                Add(new Zone { Id = id, Level = level, Radius = pr, GateEnter = true });
+                Add(new Zone { Id = id, Level = level, Radius = pr, GateEnter = true, Closes = DoorSwitches.Doorish(DoorSwitchTargets.Collect(pr.enterEvent)) });
                 n++;
             }
             if (n > 0) CtLog.Debug($"[Doors] level {level}: {n} gated door zones");
@@ -261,14 +264,18 @@ namespace ClimbTogether.Game.Interact
             if (tz.ignoreTags != null && tz.ignoreTags.Length > 0 && tagger.HasTagInList(tz.ignoreTags)) return false;
 
             byte peer;
-            if (other.GetComponentInParent<ENT_Player>() != null) peer = Net.LocalPeer;
+            Vector3 at;
+            var local = other.GetComponentInParent<ENT_Player>();
+            if (local != null) { peer = Net.LocalPeer; at = local.transform.position; }
             else
             {
                 var proxy = other.GetComponentInParent<RemotePlayerProxy>();
                 if (proxy == null) return Net.IsHost;
                 if (!Net.IsHost) return false;
                 peer = proxy.OwnerPeer;
+                at = proxy.transform.position;
             }
+            if (Net.IsHost && enter && !CreditPlausible(z, peer, at, 4f, "its trigger")) return false;
             if (enter && z.Generators != null) RunGenerators(z, peer);
             if (Net.IsHost) Mark(z, peer, enter);
             else
@@ -286,8 +293,21 @@ namespace ClimbTogether.Game.Interact
         {
             if (!Net.IsHost || ctx.IsLocal || !_byId.TryGetValue(m.Id, out var z)) return;
             if (!InteractScope.InRange(ctx.Sender, z.Center, 80f)) return;
+            var sender = PlayerRegistry.Get(ctx.Sender);
+            if (m.Enter && sender != null && sender.TargetObject != null && !CreditPlausible(z, ctx.Sender, sender.Position, 10f, "its report")) return;
             Reports++;
             Mark(z, ctx.Sender, m.Enter);
+        }
+
+        private static bool CreditPlausible(Zone z, byte peer, Vector3 at, float margin, string via)
+        {
+            if (InsideZone(z, at, margin)) return true;
+            if (Time.time >= z.NextImplausibleLog)
+            {
+                z.NextImplausibleLog = Time.time + 5f;
+                CtLog.Info($"[Doors] zone {Name(z)} ({z.Id}): ignored the enter of #{peer} from {via}: the player is at {at}, outside {z.Bounds}");
+            }
+            return false;
         }
 
         private static void Mark(Zone z, byte peer, bool enter)
@@ -343,7 +363,8 @@ namespace ClimbTogether.Game.Interact
                 float pd = (p.Position - entry).sqrMagnitude;
                 ushort key = NetId.LevelInstanceKey(lvl);
                 foreach (var z in _byId.Values)
-                    if (z.GateEnter && z.Id.LevelInstance == key && (z.Center - entry).sqrMagnitude + 1f < pd) z.Entered.Add(p.Peer);
+                    if (z.GateEnter && z.Id.LevelInstance == key && (z.Center - entry).sqrMagnitude + 1f < pd && z.Entered.Add(p.Peer))
+                        CtLog.Info($"[Doors] zone {Name(z)} ({z.Id}): #{p.Peer} arrived past it (respawn or join, {Time.time - _arrivedAt[p.Peer]:0.0} s ago)");
             }
             catch (Exception e) { CtLog.Debug("[Doors] arrival: " + e.Message); }
         }
@@ -378,7 +399,7 @@ namespace ClimbTogether.Game.Interact
                     }
                     else if (inside) { z.Entered.Add(p.Peer); z.Inside.Add(p.Peer); RunGenerators(z, p.Peer); }
                 }
-                if (z.Entered.Count > 0 && AllLivingPassed(z, players)) FireEnter(z);
+                if (z.Entered.Count > 0 && AllLivingPassed(z, players) && !DoorwayHeld(z)) FireEnter(z);
             }
 
             if (z.GateExit && z.ExitArmed && !(z.RunOnce && z.FiredExit))
@@ -413,6 +434,19 @@ namespace ClimbTogether.Game.Interact
                 return false;
             }
             return living > 0;
+        }
+
+        private static bool DoorwayHeld(Zone z)
+        {
+            if (z.Closes == null || z.Closes.Count == 0) return false;
+            var v = DoorSwitches.Evaluate(z.Closes, NetConst.InvalidPeer, z.Center);
+            if (v.Text != z.HeldText)
+            {
+                if (v.Text != null) CtLog.Info($"[Doors] zone {Name(z)} ({z.Id}): every living player counts as past it, but the close waits: {v.Text} [{v.Detail}]");
+                else CtLog.Info($"[Doors] zone {Name(z)} ({z.Id}): doorway clear, the close runs [{v.Detail}]");
+                z.HeldText = v.Text;
+            }
+            return v.Text != null;
         }
 
         private static void FireEnter(Zone z)
