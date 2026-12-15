@@ -1,6 +1,6 @@
 {
   "name": "ClimbTogether",
-  "version_number": "1.0.0",
+  "version_number": "1.1.0",
   "website_url": "https://github.com/cutekitek/ClimbTogether",
   "description": "Multiplayer mod for WhiteKnuckle aimed at the full synchronization of all aspects of the game",
   "dependencies": [
