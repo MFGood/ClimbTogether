@@ -37,13 +37,18 @@ namespace ClimbTogether.Game.World
             _outSince.Clear(); _nextTry.Clear(); _warned.Clear(); _prune.Clear();
         }
 
+        public static void OnPeerLeft(byte peer)
+        {
+            _outSince.Remove(peer); _nextTry.Remove(peer); _warned.Remove(peer);
+        }
+
         public static void MarkPrune(string branchId)
         {
             if (!Net.Active || string.IsNullOrEmpty(branchId) || _prune.ContainsKey(branchId)) return;
-            var left = new HashSet<string>();
             var wl = WorldLoader.instance;
-            if (wl != null)
-                foreach (var x in WorldAccess.Branches(wl))
+            if (wl == null) return;
+            var left = new HashSet<string>();
+            foreach (var x in WorldAccess.Branches(wl))
                     if (x != null && !string.IsNullOrEmpty(x.id) && x.id != branchId) left.Add(x.id);
             _prune[branchId] = left;
             CtLog.Info($"[Follow] branch {branchId} replaces the path it left ({(left.Count > 0 ? string.Join(", ", left) : "nothing else loaded")}): those are pruned once nobody is in them");
@@ -65,6 +70,7 @@ namespace ClimbTogether.Game.World
             if (!RunLifecycle.HostRunActive || wl == null || !wl.gameObject.activeInHierarchy) return;
             var me = PlayerRegistry.Local;
             if (me == null || !me.Alive) return;
+            Streaming.RebuildMaps(wl);
             var b = Streaming.LevelInfoOf(me)?.branch;
             if (b == null) return;
             if (b != _branch)
@@ -77,13 +83,14 @@ namespace ClimbTogether.Game.World
             float delay = _delay.Value;
             if (!_armed || delay <= 0f) return;
             bool prune = _prune.ContainsKey(b.id);
+            List<byte> due = null;
             foreach (var peer in RunLifecycle.Followers)
             {
                 var p = PlayerRegistry.Get(peer);
-                if (p == null || !p.Alive) { _outSince.Remove(peer); _warned.Remove(peer); continue; }
+                if (p == null || !p.Alive) { OnPeerLeft(peer); continue; }
                 var li = Streaming.LevelInfoOf(p);
                 if (li == null) continue;
-                if (li.branch == b) { _outSince.Remove(peer); continue; }
+                if (li.branch == b) { OnPeerLeft(peer); continue; }
                 if (!_outSince.TryGetValue(peer, out var since)) _outSince[peer] = since = now;
                 if (_warned.Add(peer))
                 {
@@ -96,8 +103,9 @@ namespace ClimbTogether.Game.World
                 _nextTry[peer] = now + RetrySeconds;
                 Moves++;
                 Net.Send(new FollowHostMsg { Kind = KPrepare, Seconds = 0, Prune = prune, BranchId = b.id }, Target.ToPeer(peer));
-                AdminMoves.HostMove(AdminMoves.KFollow, new[] { peer }, Net.LocalPeer);
+                (due ??= new List<byte>()).Add(peer);
             }
+            if (due != null) AdminMoves.HostMove(AdminMoves.KFollow, due.ToArray(), Net.LocalPeer);
         }
 
         private static void OnMsg(FollowHostMsg m, MessageContext ctx)
@@ -123,6 +131,7 @@ namespace ClimbTogether.Game.World
             if (wl == null || !wl.gameObject.activeInHierarchy || !WorldLoader.isLoaded || CL_GameManager.IsLoading()) return;
             var cur = wl.currentBranch;
             if (cur == null || !_prune.TryGetValue(cur.id, out var left) || left.Count == 0) return;
+            Streaming.RebuildMaps(wl);
             var me = PlayerRegistry.Local;
             if (me != null && me.Alive && Streaming.LevelInfoOf(me)?.branch != cur) return;
             bool any = false;
@@ -153,5 +162,6 @@ namespace ClimbTogether.Game.World
         public override void Update() => FollowHost.Update();
         public override void OnSceneLoaded(string sceneName) => FollowHost.Reset();
         public override void OnSessionEnded(string reason) => FollowHost.Reset();
+        public override void OnPeerLeft(NetPeerInfo peer) => FollowHost.OnPeerLeft(peer.Id);
     }
 }

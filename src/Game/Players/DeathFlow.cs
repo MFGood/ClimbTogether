@@ -104,6 +104,7 @@ namespace ClimbTogether.Game.Players
         {
             _dead.Clear(); _allDeadSince = -1f; _gameOverSent = false; RespawnRule.Clear();
             _hasPending = false; _gameOverRan = false; _localDeathType = ""; _deferredGameOver = null; _forcedSpot = null; _teamReviveUntil = 0f;
+            foreach (var p in PlayerRegistry.All) p.DeathLevel = LevelSpace.NoLevel;
         }
 
 
@@ -236,6 +237,7 @@ namespace ClimbTogether.Game.Players
             }
             _hasPending = false; _deferredGameOver = null; _gameOverRan = false; _forcedSpot = null; _teamReviveUntil = 0f;
             _dead.Clear(); _gameOverSent = false; _allDeadSince = -1f; RespawnRule.Clear();
+            foreach (var p in PlayerRegistry.All) p.DeathLevel = LevelSpace.NoLevel;
         }
 
 
@@ -258,7 +260,7 @@ namespace ClimbTogether.Game.Players
         public static void OnRespawned(RespawnedMsg m, MessageContext ctx)
         {
             var e = PlayerRegistry.Get(ctx.Sender);
-            if (e != null) e.Alive = true;
+            if (e != null) { e.Alive = true; e.DeathLevel = LevelSpace.NoLevel; }
             if (!Net.IsHost) return;
             _dead.Remove(ctx.Sender);
             RespawnRule.Forget(ctx.Sender);
@@ -295,7 +297,7 @@ namespace ClimbTogether.Game.Players
                 var rp = RemotePlayers.GetOrAdd(r.Peer);
                 if (rp == null) continue;
                 var e = PlayerRegistry.Get(r.Peer);
-                if (e != null) e.Alive = r.Alive;
+                if (e != null) { e.Alive = r.Alive; if (r.Alive) e.DeathLevel = LevelSpace.NoLevel; }
             }
         }
 

@@ -48,13 +48,7 @@ namespace ClimbTogether.Game.Entities
         public static bool InLocation => _scopeDepth > 0;
         public static byte LocationPeer => _scopeDepth > 0 ? _scope[Math.Min(_scopeDepth, _scope.Length) - 1] : NetConst.InvalidPeer;
 
-        public static byte PeerOf(Collider other)
-        {
-            if (other == null) return NetConst.InvalidPeer;
-            if (other.GetComponentInParent<ENT_Player>() != null) return Net.LocalPeer;
-            var proxy = other.GetComponentInParent<ClimbTogether.Game.Players.RemotePlayerProxy>();
-            return proxy != null ? proxy.OwnerPeer : NetConst.InvalidPeer;
-        }
+        public static byte PeerOf(Collider other) => Interact.TriggerActor.PeerOf(other);
 
 
         internal static void Clear()

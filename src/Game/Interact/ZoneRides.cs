@@ -33,7 +33,7 @@ namespace ClimbTogether.Game.Interact
             public readonly List<(Component counter, float at)> Counters = new List<(Component, float)>();
             public bool Departed, Armed, Braked;
             public string LastMissing = "";
-            public float NextCheck, NextToast;
+            public float NextCheck, NextToast, NextCounter;
             public string Name => Anim != null ? Anim.name : Door != null ? Door.name : Zone != null ? Zone.name : "?";
             public override string ToString() => $"{Label} '{Name}' (zone '{(Zone != null ? Zone.name : "?")}' {Id})";
         }
@@ -159,7 +159,14 @@ namespace ClimbTogether.Game.Interact
             try { return o != null ? Convert.ToSingle(o) : dflt; } catch { return dflt; }
         }
 
-        private static float CountOf(Component c) => ToFloat(AccessTools.Field(c.GetType(), "count")?.GetValue(c), 0f);
+        private static readonly Dictionary<Type, System.Reflection.FieldInfo> _countField = new Dictionary<Type, System.Reflection.FieldInfo>();
+
+        private static float CountOf(Component c)
+        {
+            var t = c.GetType();
+            if (!_countField.TryGetValue(t, out var f)) _countField[t] = f = AccessTools.Field(t, "count");
+            return ToFloat(f?.GetValue(c), 0f);
+        }
 
         public static void OnLevelForgotten(ushort level) => LevelKeys.Forget(_byId, level);
 
@@ -207,7 +214,9 @@ namespace ClimbTogether.Game.Interact
             foreach (var r in _byId.Values)
             {
                 if (r.Departed || r.Zone == null) continue;
-                if (!r.Braked)
+                if (!r.Braked && r.Counters.Count > 0 && now >= r.NextCounter)
+                {
+                    r.NextCounter = now + 0.2f;
                     foreach (var (c, at) in r.Counters)
                         if (c != null && CountOf(c) >= at)
                         {
@@ -215,7 +224,8 @@ namespace ClimbTogether.Game.Interact
                             CtLog.Info($"[Rides] {r} started its fall by its own chain here (counter '{c.name}' reached {at:0}): zone stays held until everybody is past, it finishes the fall");
                             break;
                         }
-                if (r.Departed || !Net.IsHost || now < r.NextCheck) continue;
+                }
+                if (!Net.IsHost || now < r.NextCheck) continue;
                 r.NextCheck = now + 0.2f;
                 bool armed = false;
                 var riders = new List<RideMath.Rider>();

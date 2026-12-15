@@ -30,8 +30,10 @@ namespace ClimbTogether.Game.World
                 ushort id = LevelChain.Locate(p.Position);
                 if (id != LevelSpace.NoLevel) LevelChain.TryGetLevel(id, out lvl);
             }
-            return lvl != null && _infoByLevel.TryGetValue(lvl, out var li) ? li : null;
+            return LevelInfoOf(lvl);
         }
+
+        public static LevelInfo LevelInfoOf(M_Level lvl) => lvl != null && _infoByLevel.TryGetValue(lvl, out var li) ? li : null;
 
         internal static void RebuildMaps(WorldLoader wl)
         {

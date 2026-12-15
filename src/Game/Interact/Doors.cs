@@ -66,7 +66,7 @@ namespace ClimbTogether.Game.Interact
         public static void OnPeerLeft(byte peer)
         {
             _wasAlive.Remove(peer); _arrivedAt.Remove(peer);
-            foreach (var z in _byId.Values) { z.Entered.Remove(peer); z.Inside.Remove(peer); }
+            foreach (var z in _byId.Values) { z.Entered.Remove(peer); z.Inside.Remove(peer); z.WasInside.Remove(peer); z.Generated.Remove(peer); }
         }
 
 

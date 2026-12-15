@@ -12,8 +12,8 @@ namespace ClimbTogether.Game.Interact
     {
         internal enum Rules { Legacy, V034, Current }
 
-        private static readonly HashSet<string> DoorClose = new HashSet<string> { "Close", "Deactivate", "Toggle", "ToggleActivated", "SetOpenAmount", "AddOpenAmount" };
-        private static readonly HashSet<string> ControllerClose = new HashSet<string>
+        internal static readonly HashSet<string> DoorClose = new HashSet<string> { "Close", "Deactivate", "Toggle", "ToggleActivated", "SetOpenAmount", "AddOpenAmount" };
+        internal static readonly HashSet<string> ControllerClose = new HashSet<string>
             { "Deactivate", "DeactivateGroups", "DeactivateAllGroups", "SoloActivateGroups", "ToggleGroup", "ToggleAllGroups", "ToggleActivated", "SetGroupState", "SetGroupStates" };
 
         private static readonly Dictionary<string, Dictionary<string, string[]>> Relays = new Dictionary<string, Dictionary<string, string[]>>
@@ -96,12 +96,14 @@ namespace ClimbTogether.Game.Interact
                 case Animator _:
                 {
                     string s = UnityEventArgs.String(ev, i);
-                    return s != null && (s.IndexOf("close", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("shut", StringComparison.OrdinalIgnoreCase) >= 0)
-                        ? Describe(target, m, s) : null;
+                    return IsClosingAnimatorArg(s) ? Describe(target, m, s) : null;
                 }
             }
             return null;
         }
+
+        internal static bool IsClosingAnimatorArg(string s) =>
+            s != null && (s.IndexOf("close", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("shut", StringComparison.OrdinalIgnoreCase) >= 0);
 
         private static bool IsBlocker(GameObject go)
         {

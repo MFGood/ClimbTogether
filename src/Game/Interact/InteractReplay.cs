@@ -185,6 +185,7 @@ namespace ClimbTogether.Game.Interact
             int here = PressCount(id);
             int missing = hostCount - here;
             if (missing <= 0) return false;
+            HostOnlyTriggers.OpenForHost(b);
             int ran = 0;
             using (InteractScope.Apply())
             {

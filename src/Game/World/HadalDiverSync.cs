@@ -9,7 +9,6 @@ namespace ClimbTogether.Game.World
 {
     internal static class HadalDiverSync
     {
-        private static readonly AccessTools.FieldRef<UT_PlayerTriggerRadius, bool> R_inside = AccessTools.FieldRefAccess<UT_PlayerTriggerRadius, bool>("isInside");
 
         private static readonly Dictionary<int, bool> _localRadius = new Dictionary<int, bool>();
         private static readonly Dictionary<int, bool> _localZone = new Dictionary<int, bool>();
@@ -17,6 +16,8 @@ namespace ClimbTogether.Game.World
         private const float PullGraceSeconds = 45f;
         private static float _pullAt = -1f;
         private static int _exitScope, _ride;
+        private static DEN_HadalDiver _tailOf;
+        private static UT_PlayerTriggerRadius _tail;
 
         public static bool InExit => _exitScope > 0;
 
@@ -27,6 +28,8 @@ namespace ClimbTogether.Game.World
             _exitScope = 0;
             _pullAt = -1f;
             _ride++;
+            _tailOf = null;
+            _tail = null;
         }
 
         private static uint RunId => RunLifecycle.CurrentRunId;
@@ -103,6 +106,7 @@ namespace ClimbTogether.Game.World
                 var tail = TailRadius(d);
                 if (tail == null || !GameFields.TriggerRadiusHasRun(tail)) continue;
                 riding = true;
+                _pullAt = -1f;
                 CtLog.Info($"[Diver] the local player reached the tail ({Vector3.Distance(me.transform.position, tail.transform.position):0} m): riding the diver");
             }
         }
@@ -122,6 +126,16 @@ namespace ClimbTogether.Game.World
 
         private static UT_PlayerTriggerRadius TailRadius(DEN_HadalDiver d)
         {
+            if (_tailOf != d)
+            {
+                _tailOf = d;
+                _tail = FindTailRadius(d);
+            }
+            return _tail;
+        }
+
+        private static UT_PlayerTriggerRadius FindTailRadius(DEN_HadalDiver d)
+        {
             foreach (var r in d.GetComponentsInChildren<UT_PlayerTriggerRadius>(true))
             {
                 if (r == null || r.enterEvent == null) continue;
@@ -137,7 +151,7 @@ namespace ClimbTogether.Game.World
             var d = DEN_HadalDiver.instance;
             if (d == null || !d.gameObject.activeInHierarchy || Time.time - _pullAt > PullGraceSeconds) { _pullAt = -1f; return false; }
             var tail = TailRadius(d);
-            if (tail != null && GameFields.TriggerRadiusHasRun(tail)) return false;
+            if (tail != null && GameFields.TriggerRadiusHasRun(tail)) { _pullAt = -1f; return false; }
             var p = other.GetComponentInParent<ENT_Player>();
             if (p == null || p != ENT_Player.GetPlayer()) return false;
             KillFloorsIgnored++;
@@ -148,8 +162,8 @@ namespace ClimbTogether.Game.World
         public static bool IgnoresCollider(UT_TriggerZone tz, Collider other)
         {
             if (!Net.Active || tz == null || other == null || !IsLocalOnlyZone(tz)) return false;
-            var p = other.GetComponentInParent<ENT_Player>();
-            if (p != null && p == ENT_Player.GetPlayer()) return false;
+            byte peer = Interact.TriggerActor.PeerOf(other);
+            if (peer == Interact.TriggerActor.None || peer == Net.LocalPeer) return false;
             ProxyZoneSkips++;
             return true;
         }
@@ -182,17 +196,7 @@ namespace ClimbTogether.Game.World
             var me = ENT_Player.GetPlayer();
             if (CL_GameManager.gMan == null || me == null) return;
             bool alive = !me.dead && !DeathFlow.LocalDead;
-            float d = alive ? Vector3.Distance(me.transform.position, pr.transform.position) : float.PositiveInfinity;
-            if (d > pr.playerVicinity)
-            {
-                if (R_inside(pr)) { R_inside(pr) = false; pr.exitEvent.Invoke(); }
-            }
-            else if (!R_inside(pr))
-            {
-                R_inside(pr) = true;
-                GameFields.TriggerRadiusHasRun(pr) = true;
-                pr.enterEvent.Invoke();
-            }
+            GameFields.StepLocalRadius(pr, alive, me.transform.position, e => e.Invoke());
         }
 
         internal static UT_BranchGenerator GeneratorOf(DEN_HadalDiver d)

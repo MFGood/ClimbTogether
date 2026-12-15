@@ -197,12 +197,13 @@ namespace ClimbTogether.Game.Interact
                 if (t?.Door == null || !DoorSwitchTargets.WouldClose(t)) continue;
                 if (!DoorwayGeometry.TryGet(t.Door, out var d)) continue;
                 v.Closing++;
+                int presserSide = doorwayOnly ? 0 : DoorwayRule.PresserSide(d, presserPos, sw);
                 var blockers = doorwayOnly
                     ? DoorwayRule.Blockers(d, players, null, null)
                     : DoorwayRule.Blockers(d, players, presserPos, sw);
                 if (doorwayOnly) blockers.RemoveAll(b => b.Value != DoorwayBlock.InDoorway);
-                else AddBehind(t.Door, d, players, presser, DoorwayRule.PresserSide(d, presserPos, sw), blockers);
-                detail.Append($"{t.Door.name}: {d} presserSide={(doorwayOnly ? 0 : DoorwayRule.PresserSide(d, presserPos, sw))}");
+                else AddBehind(t.Door, d, players, presser, presserSide, blockers);
+                detail.Append($"{t.Door.name}: {d} presserSide={presserSide}");
                 foreach (var p in players)
                     detail.Append($" [{(names.TryGetValue(p.Peer, out var pn) ? pn : "#" + p.Peer)}@({p.Pos.X:0.0},{p.Pos.Y:0.0},{p.Pos.Z:0.0}) side={DoorwayRule.SideOf(d, p.Pos)}{(p.Alive ? "" : " dead")}{(p.Known ? "" : " unknown")}]");
                 foreach (var b in blockers)

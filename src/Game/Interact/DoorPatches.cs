@@ -49,7 +49,6 @@ namespace ClimbTogether.Game.Interact
             if (World.HadalDiverSync.IgnoresCollider(zone, other)) return false;
             try { vanilla = Doors.ZoneTrigger(zone, other, enter); }
             catch (Exception e) { CtLog.Error("[Doors] zone " + (enter ? "enter" : "exit"), e); vanilla = true; }
-            state = 0;
             if (vanilla && Net.Active)
             {
                 state |= 1;

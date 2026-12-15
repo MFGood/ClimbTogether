@@ -115,6 +115,7 @@ namespace ClimbTogether.Game.Interact
         {
             if (!Net.IsClient || Net.Suppressed || info == null || info.player == null || info.player != ENT_Player.playerObject) return;
             if (!IsLeverGrip(hh) || !InteractScope.TryGetId(hh, out var id)) return;
+            if (HostOnlyTriggers.BlocksLocal(hh)) { HostOnlyTriggers.Refuse(hh); return; }
             Net.Send(new HandholdGrip { Id = id }, Target.Host, Delivery.Reliable);
             CtLog.Info($"[Handholds] gripped lever handle '{hh.name}' ({id}): sent to the host");
         }
@@ -129,6 +130,7 @@ namespace ClimbTogether.Game.Interact
                 CtLog.Info($"[Handholds] lever handle grip {m.Id} from #{ctx.Sender} rejected");
                 return;
             }
+            if (HostOnlyTriggers.HostDenies(hh)) return;
             try { hh.activeEvent.Invoke(); }
             catch (Exception e) { CtLog.Warn("[Handholds] lever handle grip: " + e.Message); return; }
             CtLog.Info($"[Handholds] #{ctx.Sender} gripped lever handle '{hh.name}' ({m.Id}): ran it here");

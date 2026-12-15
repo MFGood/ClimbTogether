@@ -366,16 +366,16 @@ namespace ClimbTogether.Game.World
             foreach (var p in PlayerRegistry.All)
             {
                 if (p == null) continue;
-                var li = p.Alive ? Streaming.LevelInfoOf(p) : DeathLevelInfo(wl, p);
+                var li = p.Alive ? Streaming.LevelInfoOf(p) : DeathLevelInfo(p);
                 if (li != null && li.branch == b) return true;
             }
             return false;
         }
 
-        private static LevelInfo DeathLevelInfo(WorldLoader wl, NetPlayer p)
+        private static LevelInfo DeathLevelInfo(NetPlayer p)
         {
-            if (p.DeathLevel == LevelSpace.NoLevel || !LevelChain.TryGetLevel(p.DeathLevel, out var lvl) || lvl == null) return null;
-            return LevelChain.FindLevelInfo(wl, lvl);
+            if (p.DeathLevel == LevelSpace.NoLevel || !LevelChain.TryGetLevel(p.DeathLevel, out var lvl)) return null;
+            return Streaming.LevelInfoOf(lvl);
         }
 
         public static void SafeDeleteOthers(WorldLoader wl, Func<BranchInfo, bool> keep, bool ignoreCurrentLevel)

@@ -18,10 +18,6 @@ namespace ClimbTogether.Game.Interact
 
     internal static class DoorSwitchTargets
     {
-        private static readonly HashSet<string> DoorClose = new HashSet<string> { "Close", "Deactivate", "Toggle", "ToggleActivated", "SetOpenAmount", "AddOpenAmount" };
-        private static readonly HashSet<string> ControllerClose = new HashSet<string>
-            { "Deactivate", "DeactivateGroups", "DeactivateAllGroups", "SoloActivateGroups", "ToggleGroup", "ToggleAllGroups", "ToggleActivated", "SetGroupState", "SetGroupStates" };
-
         public static List<CloseTarget> Collect(UnityEventBase ev)
         {
             var list = new List<CloseTarget>();
@@ -42,7 +38,7 @@ namespace ClimbTogether.Game.Interact
                 switch (target)
                 {
                     case UT_Door d:
-                        if (DoorClose.Contains(m)) Add(into, d, m + "()", null, delayed, delay);
+                        if (CloserRules.DoorClose.Contains(m)) Add(into, d, m + "()", null, delayed, delay);
                         continue;
                     case UT_SimpleAnimatorController sac:
                     {
@@ -53,11 +49,11 @@ namespace ClimbTogether.Game.Interact
                     case Animator an:
                     {
                         string s = UnityEventArgs.String(ev, i);
-                        if (s != null && (s.IndexOf("close", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("shut", StringComparison.OrdinalIgnoreCase) >= 0))
+                        if (CloserRules.IsClosingAnimatorArg(s))
                             Add(into, an, $"{m}({s})", s, delayed, delay);
                         continue;
                     }
-                    case UT_ActivatableController ac when ControllerClose.Contains(m):
+                    case UT_ActivatableController ac when CloserRules.ControllerClose.Contains(m):
                         Groups(ac, depth, delayed, delay, into, seen);
                         break;
                 }

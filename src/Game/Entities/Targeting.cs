@@ -83,7 +83,7 @@ namespace ClimbTogether.Game.Entities
             if (cur == null) return;
             var curP = AIPlayer.ForTransform(cur);
             if (curP == null) return;
-            if (!Due(ai)) return;
+            if (curP.Alive && !Due(ai)) return;
             Vector3 pos = ai.transform.position;
             float curD = curP.Alive ? Vector3.Distance(pos, cur.position) : float.MaxValue;
             NetPlayer best = null; float bestD = curD * SwitchRatio;

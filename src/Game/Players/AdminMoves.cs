@@ -97,10 +97,12 @@ namespace ClimbTogether.Game.Players
                     CtLog.Info("[Admin] respawn ignored: the local player is not dead");
                 else CtLog.Info($"[Admin] host respawns the local player next to {NameOf(m.Anchor)} (slot {m.Slot})");
             }
-            else if (m.Kind == KTeleport || m.Kind == KFollow) Plugin.StartRoutine(TeleportRoutine(m, spot));
+            else if (m.Kind == KTeleport || m.Kind == KFollow) Plugin.StartRoutine(TeleportRoutine(m, spot, ++_teleportGen));
         }
 
-        private static IEnumerator TeleportRoutine(AdminMoveMsg m, Func<Vector3?> spot)
+        private static int _teleportGen;
+
+        private static IEnumerator TeleportRoutine(AdminMoveMsg m, Func<Vector3?> spot, int gen)
         {
             var wl = WorldLoader.instance;
             if (wl != null && !wl.gameObject.activeInHierarchy) { CtLog.Warn("[Admin] teleport refused: this player is inside a chamber (world hidden)"); yield break; }
@@ -115,11 +117,12 @@ namespace ClimbTogether.Game.Players
             Vector3? s = null;
             while (!(s = spot()).HasValue)
             {
+                if (gen != _teleportGen) yield break;
                 if (!Net.Active || ENT_Player.GetPlayer() != start || Time.unscaledTime - since > 20f) { CtLog.Warn("[Admin] teleport dropped: no spot next to the target"); yield break; }
                 yield return null;
             }
             var me = ENT_Player.GetPlayer();
-            if (me == null || me != start || me.dead || !Net.Active) yield break;
+            if (me == null || me != start || me.dead || !Net.Active || gen != _teleportGen) yield break;
             SwitchBranchTo(AnchorLevel(m));
             float yaw = YawTowards(s.Value, AnchorWorld(m) ?? s.Value + Vector3.forward);
             me.Teleport(s.Value, Quaternion.Euler(0f, yaw, 0f));

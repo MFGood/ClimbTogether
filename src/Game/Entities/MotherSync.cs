@@ -122,7 +122,7 @@ namespace ClimbTogether.Game.Entities
         [HarmonyPrefix]
         private static bool KillPlayerPrefix(DEN_Mother __instance)
         {
-            MotherSync.ReleaseLook(__instance);
+            if (Net.Active && !MotherSync.Disabled) MotherSync.ReleaseLook(__instance);
             return MotherSync.AllowCrush();
         }
 

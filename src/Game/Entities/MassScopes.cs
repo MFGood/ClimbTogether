@@ -11,7 +11,7 @@ namespace ClimbTogether.Game.Entities
     {
         private static readonly Dictionary<int, (Component owner, bool reaches)> _massChain = new Dictionary<int, (Component, bool)>();
         private static readonly List<int> _gone = new List<int>();
-        private static readonly AccessTools.FieldRef<UT_PlayerTriggerRadius, bool> RInside = AccessTools.FieldRefAccess<UT_PlayerTriggerRadius, bool>("isInside");
+        private static readonly System.Action<UnityEvent> InvokeScoped = Invoke;
         private static readonly Dictionary<UT_EventController.EventContainer, byte> _delayed = new Dictionary<UT_EventController.EventContainer, byte>();
 
         public static int RadiusLocalTicks, ProxyZoneSkips, DelayedScoped;
@@ -82,19 +82,9 @@ namespace ClimbTogether.Game.Entities
             var me = ENT_Player.GetPlayer();
             var local = PlayerRegistry.Local;
             bool alive = me != null && !me.dead && (local == null || local.Alive);
-            float d = alive ? Vector3.Distance(me.transform.position, pr.transform.position) : float.PositiveInfinity;
             RadiusLocalTicks++;
-            if (d > pr.playerVicinity)
-            {
-                if (RInside(pr)) { RInside(pr) = false; Invoke(pr.exitEvent); }
-            }
-            else if (!RInside(pr))
-            {
-                RInside(pr) = true;
-                GameFields.TriggerRadiusHasRun(pr) = true;
+            if (GameFields.StepLocalRadius(pr, alive, alive ? me.transform.position : default, InvokeScoped))
                 CtLog.Debug($"[Entities] mass radius '{pr.name}' fired for the local player");
-                Invoke(pr.enterEvent);
-            }
             return false;
         }
 
