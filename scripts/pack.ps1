@@ -34,7 +34,9 @@ $stage = Join-Path $dist 'stage'
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-Copy-Item $dll $stage
+$plugins = Join-Path $stage 'plugins'
+New-Item -ItemType Directory -Force -Path $plugins | Out-Null
+Copy-Item $dll $plugins
 foreach ($f in @('manifest.json', 'README.md', 'CHANGELOG.md', 'icon.png')) {
     $src = Join-Path $pkg $f
     if (-not (Test-Path $src)) { throw "Missing package file $src" }
@@ -47,7 +49,7 @@ foreach ($model in Get-ChildItem $models -Directory -ErrorAction SilentlyContinu
     if (-not (Test-Path $json)) { continue }
     $bundle = (Get-Content $json -Raw | ConvertFrom-Json).bundle
     if (-not $bundle -or -not (Test-Path (Join-Path $model.FullName $bundle))) { throw "Character $($model.Name) has no bundle next to character.json" }
-    $target = Join-Path $stage "characters\$($model.Name)"
+    $target = Join-Path $plugins "characters\$($model.Name)"
     New-Item -ItemType Directory -Force -Path $target | Out-Null
     Copy-Item $json, (Join-Path $model.FullName $bundle) $target
     Write-Host "Character $($model.Name) packed"
