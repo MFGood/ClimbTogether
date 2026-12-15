@@ -95,6 +95,17 @@ namespace ClimbTogether.UI
             scaler.referenceResolution = new Vector2(1280f, 720f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 1f;
+            var gameScaler = menu.GetComponentInParent<Canvas>(true)?.rootCanvas?.GetComponent<CanvasScaler>();
+            if (gameScaler != null)
+            {
+                scaler.uiScaleMode = gameScaler.uiScaleMode;
+                scaler.referenceResolution = gameScaler.referenceResolution;
+                scaler.screenMatchMode = gameScaler.screenMatchMode;
+                scaler.matchWidthOrHeight = gameScaler.matchWidthOrHeight;
+                scaler.scaleFactor = gameScaler.scaleFactor;
+                scaler.referencePixelsPerUnit = gameScaler.referencePixelsPerUnit;
+                CtLog.Info($"[UI] canvas scaler from the game: {gameScaler.uiScaleMode} {gameScaler.referenceResolution} {gameScaler.screenMatchMode} match {gameScaler.matchWidthOrHeight}");
+            }
             root.AddComponent<GraphicRaycaster>();
 
             var templates = new GameObject("Templates", typeof(RectTransform));
@@ -224,7 +235,12 @@ namespace ClimbTogether.UI
                 float s = kit.Source.localScale.x;
                 if (s > 0.2f && s < 3f) kit.SourceScale = s;
             }
-            var want = Vector3.one * (kit.SourceScale * UiConfig.ScaleValue);
+            float scale = kit.SourceScale * UiConfig.ScaleValue;
+            var room = kit.Canvas.rect.size;
+            var size = kit.Pane.rect.size;
+            if (size.x > 1f && size.y > 1f && room.x > 1f && room.y > 1f)
+                scale = Mathf.Min(scale, room.x * 0.98f / size.x, room.y * 0.98f / size.y);
+            var want = Vector3.one * scale;
             if (kit.Pane.localScale != want) kit.Pane.localScale = want;
         }
 

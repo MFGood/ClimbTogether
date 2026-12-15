@@ -92,12 +92,7 @@ namespace ClimbTogether.Game.Players
         {
             pos = default;
             var av = rp.Avatar;
-            if (av != null && av.Hands != null && hand < av.Hands.Length && av.Hands[hand].Shown && av.Hands[hand].Root != null)
-            {
-                pos = av.Hands[hand].Root.transform.position;
-                return true;
-            }
-            if (av != null && av.Visible) { pos = av.HeadPosition; return true; }
+            if (av != null && av.Visible) { pos = hand >= 0 && hand < 2 ? av.HandWorld(hand) : av.HeadPosition; return true; }
             if (!rp.Resolved) return false;
             pos = rp.WorldPos;
             return true;

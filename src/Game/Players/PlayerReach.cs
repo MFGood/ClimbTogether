@@ -143,13 +143,6 @@ namespace ClimbTogether.Game.Players
         }
 
 
-        internal static bool ShowOpen(byte peer, int hand, in HandPose hp, string heldPrefab)
-        {
-            if ((Table.MaskOf(peer) & (1 << hand)) == 0) return false;
-            return !hp.IsGripping && !hp.CustomSprite && string.IsNullOrEmpty(heldPrefab);
-        }
-
-
         public static void Resend() => _resend = true;
 
         public static void OnPeerLeft(byte peer) => Table.Remove(peer);

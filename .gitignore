@@ -4,3 +4,5 @@ obj/
 .vs/
 .claude/
 dist/
+sdk/
+neko_model/

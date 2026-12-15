@@ -3,7 +3,7 @@
 ClimbTogether is a multiplayer mod for White Knuckle. Its goal is to fully synchronize every aspect of the game between players, so that playing together feels as immersive as possible. The mod was originally made for playing with a friends of mine, but after some testing I decided to make it publicly available.
 
 ## Why make a new mod at all
-At first we played with other mods, but we were not happy with their synchronization. Creatures, objects in the world and game events were not fully synchronized, which made it feel like we were in different worlds. In my mod I tried to correctly synchronize all game events, so that every player's actions affect the world for everyone. I also added features that, in my opinion, were missing in other mods: distance-based voice chat, player pings, correct display of cosmetics, a camera for watching living players after death.
+At first we played with other mods, but we were not happy with their synchronization. Creatures, objects in the world and game events were not fully synchronized, which made it feel like we were in different worlds. In my mod I tried to correctly synchronize all game events, so that every player's actions affect the world for everyone. I also added features that, in my opinion, were missing in other mods: distance-based voice chat, player pings, animated player characters, a camera for watching living players after death.
 
 ## What is synchronized
 - **World and levels.** The host generates the levels, side branches and secret shortcuts, and they are the same for all players. A level is not unloaded while someone is in it.
@@ -19,7 +19,7 @@ At first we played with other mods, but we were not happy with their synchroniza
 - **Pause.** Pause stops the game for everyone
 - **Death and respawn.** A dead player watches the killcam, then spectates living teammates. Every computer has a RESPAWN button that revives all dead players next to the one who pressed it (for roaches from the shared pool). The run ends only when everyone is dead.
 - **Reconnecting.** After a crash, a player returns to their place with the same health, items and perks. New players appear next to a teammate.
-- **Cosmetics and hands.** Other players' hands are drawn with their cosmetics, poses and item animations
+- **Player characters.** Other players are shown as animated 3D characters: they walk, climb with their hands on the real grip points, hold items, reload, swing and show gun recoil
 - **Grabbing players.** You can grab a teammate who holds out a free hand and hang from them. The physics of the interaction is properly worked out: a chain of players weighs more than one, so the stamina of a player holding another drains faster.
 
 ## How to play
@@ -30,6 +30,14 @@ At first we played with other mods, but we were not happy with their synchroniza
 5. The host clicks **PLAY** - the run starts for everyone.
 
 All players must have the same version of the mod and the game.
+
+## Character models
+Every player is shown to the others as an animated 3D character. It walks, climbs with its hands on the real grip points, holds the items from the player's hands, reloads, swings and shows gun recoil.
+
+- The mod comes with two characters: **Neko** (the default) and **Soach** (the trader beetle). They are installed together with the mod from Thunderstore; their files are in the [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) folder of the repository.
+- Pick a character in the **CHARACTERS** tab of the multiplayer menu. Other players see it only if they have the same character installed; otherwise they see Neko.
+- To add a character by hand, copy its folder (for example `models/neko`) into `BepInEx/plugins/<mod folder>/characters/`, next to `ClimbTogether.dll`.
+- How to make your own character: [models/README.md](https://github.com/cutekitek/ClimbTogether/tree/main/models/README.md).
 
 ## Controls
 - F7  Multiplayer menu 
@@ -74,7 +82,7 @@ The mod is almost entirely written with the use of AI. It is very hard to make a
 ClimbTogether - это мультиплеерный мод для White Knuckle. Его цель - полноценно синхронизировать все аспекты игры между игроками, чтобы совместная игра ощущалась как можно более иммерсивной. Изначально мод создавался для игры с друзьями, но после некоторого тестирования я решил выложить его в открытый доступ.
 
 ## Зачем вообще делать новый мод
-Сначала мы играли с другими модами, но нас не устраивала синхронизация в них. Существа, объекты в мире и игровые события синхронизировались не полностью, из за чего казалось, что мы находимся в разных мирах. В своём моде я постарался корректно синхронизировать все игровые события, чтобы действия каждого игрока влияли на мир у всех. Также я добавил функции, которых, по моему мнению, не хватало в других модах: голосовой чат с учётом расстояния, метки от игроков,корректное отображение косметики, камера наблюдения за живыми игроками после смерти.
+Сначала мы играли с другими модами, но нас не устраивала синхронизация в них. Существа, объекты в мире и игровые события синхронизировались не полностью, из за чего казалось, что мы находимся в разных мирах. В своём моде я постарался корректно синхронизировать все игровые события, чтобы действия каждого игрока влияли на мир у всех. Также я добавил функции, которых, по моему мнению, не хватало в других модах: голосовой чат с учётом расстояния, метки от игроков, анимированные персонажи игроков, камера наблюдения за живыми игроками после смерти.
 
 ## Что синхронизировано
 - **Мир и уровни.** Хост генерирует уровни, побочные ветки и секретные срезки, и у всех игроков они одинаковые. Уровень не выгружается, пока в нём кто-то находится.
@@ -90,7 +98,7 @@ ClimbTogether - это мультиплеерный мод для White Knuckle.
 - **Пауза.** Пауза останавливает игру у всех
 - **Смерть и возрождение.** Мёртвый игрок смотрит killcam, затем наблюдает за живыми напарниками. На любом компьютере есть кнопка RESPAWN, которая возрождает всех мёртвых рядом с нажавшим (за тараканов из общего пула). Забег заканчивается, только когда мертвы все.
 - **Переподключение.** После вылета игрок возвращается на своё место с тем же здоровьем, предметами и перками. Новые игроки появляются рядом с напарником.
-- **Косметика и руки.** Руки других игроков рисуются с их косметикой, позами и анимациями предметов
+- **Персонажи игроков.** Другие игроки показываются анимированными 3D-персонажами: они ходят, цепляются руками за настоящие точки хвата, держат предметы, перезаряжают оружие, замахиваются и показывают отдачу при стрельбе
 - **Захват игроков.** Можно схватиться за напарника, который протянул свободную руку, и висеть на нём. Корректно проработана физика взаимодействия: цепочка игроков весит больше одного, поэтому стамина у игрока который держит другого стамина тратится быстрее.
 
 ## Как играть
@@ -101,6 +109,14 @@ ClimbTogether - это мультиплеерный мод для White Knuckle.
 5. Хост нажимает **PLAY** - забег начинается у всех.
 
 У всех игроков должна быть одна и та же версия мода и игры.
+
+## Модели персонажей
+Мод предоставляет возможность выбрать, каким вас увидят другие игроки: каждый игрок показывается анимированным 3D-персонажем. Он ходит, цепляется руками за настоящие точки хвата, держит предметы из рук игрока, перезаряжает оружие, замахивается и показывает отдачу при стрельбе.
+
+- В мод входят два персонажа: **Neko** (по умолчанию) и **Soach** (жук-торговец). Они устанавливаются вместе с модом из Thunderstore; их файлы лежат в папке [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) репозитория.
+- Персонаж выбирается во вкладке **CHARACTERS** меню мультиплеера. Другие игроки видят его, только если у них установлен тот же персонаж, иначе они видят Neko.
+- Чтобы добавить персонажа вручную, скопируйте его папку (например `models/neko`) в `BepInEx/plugins/<папка мода>/characters/`, рядом с `ClimbTogether.dll`.
+- Как сделать своего персонажа: [models/README_RU.md](https://github.com/cutekitek/ClimbTogether/tree/main/models/README_RU.md).
 
 ## Управление
 - F7  Меню мультиплеера 

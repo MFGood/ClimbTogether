@@ -1,0 +1,118 @@
+{
+    "format": 2,
+    "id": "soach",
+    "displayName": "Soach",
+    "author": "",
+    "bundle": "soach.ctbundle",
+    "prefab": "assets/characters/soach/soach.prefab",
+    "unityVersion": "6000.3.9f1",
+    "sha256": "fec1ff5f0dca5f6b0dad63c025a1f110b8904ffbeacc4ee5791e45fc1f85ee9b",
+    "size": 718342,
+    "modelHeight": 1.7991307973861695,
+    "stretchMode": "Elastic",
+    "maxElasticStretch": 16.0,
+    "scale": 0.85,
+    "arms": {
+        "left": {
+            "bones": [
+                "ArmTop.L",
+                "ArmMid.L",
+                "ArmBottom.L",
+                "Hand.L"
+            ],
+            "elbow": "ArmMid.L",
+            "stretchWeights": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "elbowHint": {
+                "x": 0.4000000059604645,
+                "y": -0.6000000238418579,
+                "z": -0.5
+            },
+            "targets": [
+                {
+                    "transform": "Target_GripL",
+                    "weight": "IK_GripL"
+                },
+                {
+                    "transform": "HoldPoint_L",
+                    "weight": "IK_HoldL"
+                },
+                {
+                    "transform": "ReloadPoint_L",
+                    "weight": "IK_ReloadL"
+                },
+                {
+                    "transform": "ReloadBack_L",
+                    "weight": "IK_ReloadBackL"
+                },
+                {
+                    "transform": "SwingUp_L",
+                    "weight": "IK_SwingUpL"
+                },
+                {
+                    "transform": "SwingHit_L",
+                    "weight": "IK_SwingHitL"
+                },
+                {
+                    "transform": "Recoil_L",
+                    "weight": "IK_RecoilL"
+                }
+            ]
+        },
+        "right": {
+            "bones": [
+                "ArmTop.R",
+                "ArmMid.R",
+                "ArmBottom.R",
+                "Hand.R"
+            ],
+            "elbow": "ArmMid.R",
+            "stretchWeights": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "elbowHint": {
+                "x": 0.4000000059604645,
+                "y": -0.6000000238418579,
+                "z": -0.5
+            },
+            "targets": [
+                {
+                    "transform": "Target_GripR",
+                    "weight": "IK_GripR"
+                },
+                {
+                    "transform": "HoldPoint_R",
+                    "weight": "IK_HoldR"
+                },
+                {
+                    "transform": "ReloadPoint_R",
+                    "weight": "IK_ReloadR"
+                },
+                {
+                    "transform": "ReloadBack_R",
+                    "weight": "IK_ReloadBackR"
+                },
+                {
+                    "transform": "SwingUp_R",
+                    "weight": "IK_SwingUpR"
+                },
+                {
+                    "transform": "SwingHit_R",
+                    "weight": "IK_SwingHitR"
+                },
+                {
+                    "transform": "Recoil_R",
+                    "weight": "IK_RecoilR"
+                }
+            ]
+        }
+    },
+    "itemIds": [],
+    "defaultItemId": 1,
+    "itemRotation": "aim"
+}

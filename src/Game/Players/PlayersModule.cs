@@ -14,18 +14,16 @@ namespace ClimbTogether.Game.Players
 
         public override void Init()
         {
-            Diagnostics.Register("HandSprites", RemoteHands.Describe);
             Net.On<PoseMsg>(RemotePlayers.OnPose);
             Net.On<TeleportedMsg>(RemotePlayers.OnTeleported);
             Net.On<HandEventMsg>(RemotePlayers.OnHandEvent);
             Net.On<HeldVisualMsg>(HeldItems.OnHeldVisual);
             Net.On<ItemSoundMsg>(ItemSounds.OnItemSound);
-            Net.On<HandSkinMsg>(HandLook.OnSkin);
-            Net.On<HandAnimMsg>(HandLook.OnAnim);
+            Net.On<CharacterMsg>(CharacterChoice.OnCharacter);
+            Net.On<HandActionMsg>(HandActionSync.OnAction);
+            CharacterChoice.Bind();
             GrappleHooks.Init();
             Diagnostics.Register("Hook", GrappleHooks.Describe);
-            try { HandConfig.Bind(); }
-            catch (System.Exception e) { CtLog.Warn("[Players] hand config: " + e.Message); }
             Interact.Items.RemoteItemUse += (peer, hand, kind, prefab) =>
             {
                 if (kind == Interact.ItemUseKind.Use && RemotePlayers.All.TryGetValue(peer, out var user)) user.Avatar?.UseKick(hand);
@@ -46,8 +44,8 @@ namespace ClimbTogether.Game.Players
             Net.On<ProxyKillMsg>(LocalPlayerSync.OnProxyKill);
 
             JoinSync.Register(JoinSyncKey, JoinSyncOrder,
-                w => { RosterEntry.WriteList(w, DeathFlow.BuildRoster()); HeldItems.WriteJoin(w); HandLook.WriteJoin(w); },
-                r => { DeathFlow.ApplyRoster(RosterEntry.ReadList(r)); HeldItems.ReadJoin(r); HandLook.ReadJoin(r); });
+                w => { RosterEntry.WriteList(w, DeathFlow.BuildRoster()); HeldItems.WriteJoin(w); },
+                r => { DeathFlow.ApplyRoster(RosterEntry.ReadList(r)); HeldItems.ReadJoin(r); });
 
             LocalPlayerSync.UpdateRegistry();
         }
@@ -111,7 +109,8 @@ namespace ClimbTogether.Game.Players
                 return;
             }
             LocalPlayerSync.TickSend();
-            RemoteHands.LateTick();
+            RemotePlayers.LateTick();
+            Entities.GrappleTether.LateTick();
             GrappleHooks.LateTick();
             Spectator.LateUpdate();
         }

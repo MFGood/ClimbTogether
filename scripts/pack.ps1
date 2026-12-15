@@ -41,8 +41,27 @@ foreach ($f in @('manifest.json', 'README.md', 'CHANGELOG.md', 'icon.png')) {
     Copy-Item $src $stage
 }
 
+$models = Join-Path $root 'models'
+foreach ($model in Get-ChildItem $models -Directory -ErrorAction SilentlyContinue) {
+    $json = Join-Path $model.FullName 'character.json'
+    if (-not (Test-Path $json)) { continue }
+    $bundle = (Get-Content $json -Raw | ConvertFrom-Json).bundle
+    if (-not $bundle -or -not (Test-Path (Join-Path $model.FullName $bundle))) { throw "Character $($model.Name) has no bundle next to character.json" }
+    $target = Join-Path $stage "characters\$($model.Name)"
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    Copy-Item $json, (Join-Path $model.FullName $bundle) $target
+    Write-Host "Character $($model.Name) packed"
+}
+
 $zip = Join-Path $dist "$name-$version.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($file in Get-ChildItem $stage -Recurse -File) {
+        $entry = $file.FullName.Substring($stage.Length + 1).Replace('\', '/')
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $entry, [System.IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally { $archive.Dispose() }
 Remove-Item -Recurse -Force $stage
 Write-Host "Packed $zip"

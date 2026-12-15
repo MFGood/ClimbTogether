@@ -11,6 +11,9 @@ namespace ClimbTogether.Game.Players
         public GameObject Root { get; private set; }
 
         private readonly Transform _model;
+        private static readonly Quaternion BagToHand = Quaternion.LookRotation(Vector3.right, Vector3.forward);
+        private static readonly string[] UpsideDown = { "Item_Flaregun" };
+
         private readonly Quaternion _modelRot = Quaternion.identity;
         private readonly Renderer[] _renderers;
         private readonly List<CL_Lamp> _lamps = new List<CL_Lamp>();
@@ -29,7 +32,7 @@ namespace ClimbTogether.Game.Players
             root.GetComponentsInChildren(true, _lamps);
         }
 
-        public static HeldItemVisual Create(string prefab, Transform parent, bool withModel)
+        public static HeldItemVisual Create(string prefab, Transform parent, bool withModel, bool left = false)
         {
             if (string.IsNullOrEmpty(prefab) || _unknown.Contains(prefab)) return null;
             Item_Object asset = null;
@@ -49,9 +52,15 @@ namespace ClimbTogether.Game.Players
                 var inst = Object.Instantiate(asset.gameObject, root.transform, false);
                 inst.name = prefab;
                 inst.transform.localPosition = Vector3.zero;
-                var modelRot = Quaternion.identity;
-                try { if (asset.itemData != null && asset.itemData.upDirection.sqrMagnitude > 1e-4f) modelRot = Quaternion.LookRotation(asset.itemData.upDirection); } catch { }
+                var pose = default(HeldItemPoses.Pose);
+                bool posed = withModel && HeldItemPoses.TryGet(prefab, left, out pose);
+                var modelRot = posed ? pose.Rotation : withModel ? ModelRotation(prefab, asset, left) : Quaternion.identity;
                 inst.transform.localRotation = modelRot;
+                if (posed)
+                {
+                    inst.transform.localPosition = -GripPoint(inst, modelRot, pose.Grip) * pose.Scale;
+                    inst.transform.localScale = Vector3.one * pose.Scale;
+                }
 
                 CL_Lamp primary = null;
                 var fl = inst.GetComponent<Item_Object_Flashlight>();
@@ -76,6 +85,7 @@ namespace ClimbTogether.Game.Players
                 }
 
                 var v = new HeldItemVisual(prefab, root, withModel ? inst.transform : null, modelRot, primary);
+                v._sized = posed;
                 foreach (var l in v._lamps) if (l != null) l.enabled = false;
                 root.SetActive(true);
                 return v;
@@ -87,6 +97,42 @@ namespace ClimbTogether.Game.Players
                 Object.Destroy(root);
                 return null;
             }
+        }
+
+        internal static Quaternion ModelRotation(string prefab, Item_Object asset, bool left = false)
+        {
+            if (HeldItemPoses.TryGet(prefab, left, out var pose)) return pose.Rotation;
+            try { if (asset.itemData != null && asset.itemData.upDirection.sqrMagnitude > 1e-4f) return HandRoll(prefab) * BagToHand * Quaternion.LookRotation(asset.itemData.upDirection); } catch { }
+            return Quaternion.identity;
+        }
+
+        private static Vector3 GripPoint(GameObject model, Quaternion rot, Vector3 grip)
+        {
+            var toModel = model.transform.worldToLocalMatrix;
+            bool has = false;
+            var b = new Bounds();
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r is ParticleSystemRenderer) continue;
+                Mesh mesh = r is SkinnedMeshRenderer sr ? sr.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
+                if (mesh == null) continue;
+                var m = toModel * r.transform.localToWorldMatrix;
+                var mb = mesh.bounds;
+                for (int c = 0; c < 8; c++)
+                {
+                    var corner = mb.center + Vector3.Scale(mb.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                    var p = rot * m.MultiplyPoint3x4(corner);
+                    if (!has) { b = new Bounds(p, Vector3.zero); has = true; } else b.Encapsulate(p);
+                }
+            }
+            return has ? b.center + Vector3.Scale(b.extents, grip) : Vector3.zero;
+        }
+
+        private static Quaternion HandRoll(string prefab)
+        {
+            foreach (var p in UpsideDown)
+                if (prefab.StartsWith(p, System.StringComparison.Ordinal)) return Quaternion.AngleAxis(180f, Vector3.forward);
+            return Quaternion.identity;
         }
 
         private static bool Keep(Component c, bool withModel)
@@ -189,7 +235,11 @@ namespace ClimbTogether.Game.Players
             }
             if (!has) return;
             float size = b.size.magnitude;
-            if (size > 1.4f) _model.localScale *= 1.4f / size;
+            if (size > 1.4f)
+            {
+                _model.localScale *= 1.4f / size;
+                _model.localPosition *= 1.4f / size;
+            }
         }
 
         public void Destroy()

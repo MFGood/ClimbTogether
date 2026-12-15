@@ -17,4 +17,14 @@ $out = Join-Path $root "bin\$Configuration"
 $dest = Join-Path $ProfileDir 'BepInEx\plugins\ClimbTogether'
 New-Item -ItemType Directory -Force $dest | Out-Null
 Copy-Item (Join-Path $out 'ClimbTogether.dll'), (Join-Path $out 'ClimbTogether.pdb') $dest -Force
+foreach ($model in Get-ChildItem (Join-Path $root 'models') -Directory -ErrorAction SilentlyContinue) {
+    $json = Join-Path $model.FullName 'character.json'
+    if (-not (Test-Path $json)) { continue }
+    $bundle = (Get-Content $json -Raw | ConvertFrom-Json).bundle
+    if (-not $bundle -or -not (Test-Path (Join-Path $model.FullName $bundle))) { Write-Warning "Character $($model.Name) has no bundle next to character.json, skipped"; continue }
+    $target = Join-Path $dest "characters\$($model.Name)"
+    New-Item -ItemType Directory -Force $target | Out-Null
+    Copy-Item $json, (Join-Path $model.FullName $bundle) $target -Force
+    Write-Host "Character $($model.Name) deployed"
+}
 Write-Host "ClimbTogether deployed to $dest"

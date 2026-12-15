@@ -12,6 +12,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType>portable</DebugType>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefaultItemExcludes>$(DefaultItemExcludes);sdk/**;neko_model/**</DefaultItemExcludes>
     <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CS1591</NoWarn>
 
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\White Knuckle</GameDir>

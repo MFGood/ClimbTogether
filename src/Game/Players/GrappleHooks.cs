@@ -216,11 +216,7 @@ namespace ClimbTogether.Game.Players
                 {
                     show = rp != null && rp.Held[hand].Prefab == r.Prefab && rp.Avatar != null && rp.Avatar.Visible
                            && LevelSpace.TryToWorld(r.Level, r.Local, out to);
-                    if (show)
-                    {
-                        var hr = rp.Avatar.Hands != null && rp.Avatar.Hands.Length > hand ? rp.Avatar.Hands[hand] : null;
-                        from = hr != null && hr.Shown && hr.Root != null ? hr.Root.transform.position : rp.Avatar.HandPoint(hand);
-                    }
+                    if (show) from = rp.Avatar.HandWorld(hand);
                 }
                 if (!show)
                 {

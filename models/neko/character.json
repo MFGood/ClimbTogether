@@ -1,0 +1,100 @@
+{
+    "format": 2,
+    "id": "neko",
+    "displayName": "Neko",
+    "author": "",
+    "bundle": "neko.ctbundle",
+    "prefab": "assets/characters/neko/neko.prefab",
+    "unityVersion": "6000.3.9f1",
+    "sha256": "5d1e1db09938c737821a42fd5c03c21db5d5cf2a339d77b4fe4166da5a81959d",
+    "size": 247885,
+    "modelHeight": 3.2593202590942385,
+    "stretchMode": "Elastic",
+    "maxElasticStretch": 16.0,
+    "scale": 0.95,
+    "arms": {
+        "left": {
+            "bones": [],
+            "elbow": "",
+            "stretchWeights": [],
+            "elbowHint": {
+                "x": 0.4000000059604645,
+                "y": -0.6000000238418579,
+                "z": -0.5
+            },
+            "targets": [
+                {
+                    "transform": "Target_GripL",
+                    "weight": "IK_GripL"
+                },
+                {
+                    "transform": "HoldPoint_L",
+                    "weight": "IK_HoldL"
+                },
+                {
+                    "transform": "ReloadPoint_L",
+                    "weight": "IK_ReloadL"
+                },
+                {
+                    "transform": "ReloadBack_L",
+                    "weight": "IK_ReloadBackL"
+                },
+                {
+                    "transform": "SwingUp_L",
+                    "weight": "IK_SwingUpL"
+                },
+                {
+                    "transform": "SwingHit_L",
+                    "weight": "IK_SwingHitL"
+                },
+                {
+                    "transform": "Recoil_L",
+                    "weight": "IK_RecoilL"
+                }
+            ]
+        },
+        "right": {
+            "bones": [],
+            "elbow": "",
+            "stretchWeights": [],
+            "elbowHint": {
+                "x": 0.4000000059604645,
+                "y": -0.6000000238418579,
+                "z": -0.5
+            },
+            "targets": [
+                {
+                    "transform": "Target_GripR",
+                    "weight": "IK_GripR"
+                },
+                {
+                    "transform": "HoldPoint_R",
+                    "weight": "IK_HoldR"
+                },
+                {
+                    "transform": "ReloadPoint_R",
+                    "weight": "IK_ReloadR"
+                },
+                {
+                    "transform": "ReloadBack_R",
+                    "weight": "IK_ReloadBackR"
+                },
+                {
+                    "transform": "SwingUp_R",
+                    "weight": "IK_SwingUpR"
+                },
+                {
+                    "transform": "SwingHit_R",
+                    "weight": "IK_SwingHitR"
+                },
+                {
+                    "transform": "Recoil_R",
+                    "weight": "IK_RecoilR"
+                }
+            ]
+        }
+    },
+    "itemIds": [],
+    "defaultItemId": 1,
+    "itemRotation": "aim"
+}

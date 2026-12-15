@@ -25,20 +25,32 @@ namespace ClimbTogether.Game.Players
 
         private readonly HeldItemVisual[] _held = new HeldItemVisual[HeldItems.Slots];
         private readonly float[] _useKickUntil = new float[2];
-        private readonly Vector3[] _shoulder = new Vector3[2];
 
-        internal RemoteHand[] Hands { get; }
-        private RemoteHandStyle _style;
-        private bool _heldModels = true;
-        private bool _deadSeen;
-
-        private float _bodyHeight = 1.8f, _bodyRadius = 0.3f, _eyeHeight = 0.7f;
+        private float _bodyHeight = 1.8f, _bodyRadius = 0.3f, _eyeHeight = 0.7f, _worldScale = 1f;
         private Vector3 _bodyCenter = Vector3.zero;
+
+        private CharacterModel _model;
+        private CharacterAsset _asset;
+        private float _verticalSpeed;
+        private Vector3 _lastWorld;
+        private bool _hasLastWorld;
+        private float _planarSpeed;
+        private float _airTime;
+        private const float AirGrace = 0.25f;
+        private const float MoveDeadZone = 0.15f;
+        private const float MinStride = 1.5f;
+        private const float MaxPlanarSpeed = 25f;
+        private const float HandReach = 0.55f;
+        private string _characterId;
+        private bool _renderersDirty = true;
+
+        public string CharacterId => _characterId ?? "";
+        internal CharacterModel Model => _model;
+        public bool HasModel => _model != null && _model.Root != null;
 
         public RemoteAvatar(byte peer, string name)
         {
             _color = PeerPalette.Of(peer);
-            Hands = new[] { new RemoteHand(peer, 0, _color), new RemoteHand(peer, 1, _color) };
             Root = new GameObject("CT_RemoteAvatar_" + peer + "_" + name);
 
             var local = ENT_Player.playerObject;
@@ -47,6 +59,7 @@ namespace ClimbTogether.Game.Players
                 _bodyHeight = Mathf.Max(1f, local.cCon.height);
                 _bodyRadius = Mathf.Max(0.2f, local.cCon.radius);
                 _bodyCenter = local.cCon.center;
+                _worldScale = Mathf.Clamp(Mathf.Abs(local.transform.lossyScale.y), 0.1f, 10f);
                 if (local.camTransform != null)
                     _eyeHeight = Mathf.Clamp(local.camTransform.position.y - local.transform.position.y, 0.2f, 2f);
             }
@@ -72,9 +85,51 @@ namespace ClimbTogether.Game.Players
             _visorMpb.SetColor("_Color", Color.black);
             _visorMpb.SetColor("_BaseColor", Color.black);
             ApplyColor(_color);
-            _style = (RemoteHandStyle)(-1);
-            _heldModels = HandConfig.Primitives;
             SetVisible(false);
+        }
+
+        public void SetCharacter(string id)
+        {
+            id = id ?? "";
+            if (id == _characterId || Root == null) return;
+            _characterId = id;
+            _model?.Destroy();
+            _model = null;
+            _asset = (id.Length > 0 ? CharacterLibrary.Get(id) : null) ?? CharacterLibrary.Get(CharacterLibrary.DefaultId);
+            if (_asset != null)
+                _model = CharacterModel.Create(_asset, Root.transform, (_bodyCenter + Vector3.down * (_bodyHeight * 0.5f)) * _worldScale, _bodyHeight * _worldScale);
+            _renderersDirty = true;
+        }
+
+        private void TrackPlanarSpeed(Vector3 worldPos, float dt)
+        {
+            if (_hasLastWorld && dt > 1e-4f)
+            {
+                Vector3 d = worldPos - _lastWorld;
+                float vy = d.y / dt;
+                d.y = 0f;
+                float v = d.magnitude / dt;
+                if (v > MaxPlanarSpeed) v = _planarSpeed;
+                if (Mathf.Abs(vy) > MaxPlanarSpeed * 2f) vy = _verticalSpeed;
+                float k = 1f - Mathf.Exp(-dt * 10f);
+                _planarSpeed = Mathf.Lerp(_planarSpeed, v, k);
+                _verticalSpeed = Mathf.Lerp(_verticalSpeed, vy, k);
+            }
+            _lastWorld = worldPos;
+            _hasLastWorld = true;
+        }
+
+        public void LateApply()
+        {
+            if (!Visible || !HasModel) return;
+            _model.LateApply();
+            for (int i = 0; i < 2; i++)
+            {
+                var v = _held[i];
+                if (v == null || v.Root == null) continue;
+                _model.ItemPose(i, out var pos, out var rot);
+                v.Place(pos, rot, _heldLamp[i], _heldIntensity[i], _heldHide);
+            }
         }
 
         private static Transform Prim(PrimitiveType type, string name, Transform parent)
@@ -129,20 +184,29 @@ namespace ClimbTogether.Game.Players
 
         public Vector3 HandPoint(int i) => _handSmoothed[Mathf.Clamp(i, 0, 1)];
 
+        public Vector3 HandWorld(int i) => HasModel && _model.HandPosition(i, out var p) ? p : HandPoint(i);
+
         public void Flash(float seconds = 0.25f) { _flashUntil = Time.time + seconds; }
 
-        public void UseKick(int hand) { if (hand >= 0 && hand < 2) _useKickUntil[hand] = Time.time + 0.18f; }
+        public void Reload(int hand, bool start) => _model?.Reload(hand, start);
+        public void Swing(int hand, bool charged) => _model?.Swing(hand, charged);
+        public void Fire(int hand) => _model?.Use(hand);
+
+        public void UseKick(int hand)
+        {
+            if (hand < 0 || hand >= 2) return;
+            _useKickUntil[hand] = Time.time + 0.18f;
+        }
 
         public void SetVisible(bool v)
         {
             if (Root == null || Visible == v && Root.activeSelf == v) return;
             Visible = v;
             Root.SetActive(v);
-            if (!v) _handInit = false;
-            if (!v && Hands != null) foreach (var h in Hands) h.Hide();
+            if (!v) { _handInit = false; _hasLastWorld = false; _planarSpeed = 0f; _verticalSpeed = 0f; _airTime = 0f; _feetInit = false; }
         }
 
-        public void Apply(Vector3 worldPos, float yaw, float pitch, bool crouch, Vector3 h0, bool g0, Vector3 h1, bool g1, float dt, HeldSlot[] held = null)
+        public void Apply(Vector3 worldPos, float yaw, float pitch, bool crouch, Vector3 h0, bool g0, Vector3 h1, bool g1, float dt, HeldSlot[] held = null, PoseFlags flags = PoseFlags.Grounded, Vector2 move = default)
         {
             if (Root == null) return;
             var rot = Quaternion.Euler(0f, yaw, 0f);
@@ -150,8 +214,12 @@ namespace ClimbTogether.Game.Players
             Forward = rot * Vector3.forward;
 
             float crouchDrop = crouch ? _bodyHeight * 0.3f : 0f;
-            _body.localPosition = _bodyCenter + Vector3.down * (0.15f + crouchDrop * 0.5f);
-            _body.localScale = new Vector3(_bodyRadius * 2f, (_bodyHeight - 0.35f - crouchDrop) * 0.5f, _bodyRadius * 2f);
+            bool prims = !HasModel;
+            if (prims)
+            {
+                _body.localPosition = _bodyCenter + Vector3.down * (0.15f + crouchDrop * 0.5f);
+                _body.localScale = new Vector3(_bodyRadius * 2f, (_bodyHeight - 0.35f - crouchDrop) * 0.5f, _bodyRadius * 2f);
+            }
 
             _head.localPosition = new Vector3(0f, _eyeHeight - crouchDrop, 0f);
             _head.localRotation = Quaternion.Euler(pitch, 0f, 0f);
@@ -170,50 +238,78 @@ namespace ClimbTogether.Game.Players
             for (int i = 0; i < 2; i++)
             {
                 Vector3 shoulder = shoulderBase + right * (i == 0 ? -0.22f : 0.22f);
-                _shoulder[i] = shoulder;
                 Vector3 target = _targets[i];
                 Vector3 d = target - shoulder;
                 if (d.sqrMagnitude > 1.6f * 1.6f) target = shoulder + d.normalized * 1.6f;
                 if (!_handInit) _handSmoothed[i] = target;
                 _handSmoothed[i] = _grip[i] ? target : Vector3.Lerp(_handSmoothed[i], target, 1f - Mathf.Exp(-dt * 18f));
+                if (!prims) continue;
                 _hands[i].position = _handSmoothed[i];
                 _hands[i].localScale = Vector3.one * (_grip[i] ? 0.13f : 0.16f);
                 PlaceArm(_arms[i], shoulder, _handSmoothed[i]);
             }
             _handInit = true;
+            TrackPlanarSpeed(worldPos, dt);
+            bool swim = (flags & PoseFlags.Swim) != 0;
+            _airTime = (flags & PoseFlags.Grounded) != 0 && !swim ? 0f : _airTime + dt;
+            bool grounded = _airTime < AirGrace;
+            bool walking = grounded && move.sqrMagnitude > MoveDeadZone * MoveDeadZone;
+            if (HasModel) PlaceFeet(worldPos, (flags & PoseFlags.Grounded) != 0 && !swim, dt);
+            if (HasModel)
+            {
+                var input = new CharacterInput
+                {
+                    Speed = walking ? Mathf.Max(_planarSpeed, MinStride * Mathf.Min(1f, move.magnitude)) : 0f,
+                    PlanarSpeed = _planarSpeed,
+                    VerticalSpeed = _verticalSpeed,
+                    Pitch = pitch,
+                    Yaw = yaw,
+                    Move = move,
+                    Grounded = grounded,
+                    Crouch = crouch,
+                    Sprint = (flags & PoseFlags.Sprint) != 0,
+                    Swim = swim,
+                    Hanging = (flags & PoseFlags.Hanging) != 0,
+                    Dead = (flags & PoseFlags.Dead) != 0,
+                    GripPointL = _handSmoothed[0],
+                    GripPointR = _handSmoothed[1],
+                    GripL = _grip[0],
+                    GripR = _grip[1],
+                    ItemL = held != null && held.Length > 0 ? _asset.ItemId(held[0].Prefab) : 0,
+                    ItemR = held != null && held.Length > 1 ? _asset.ItemId(held[1].Prefab) : 0,
+                };
+                _model.Pose(in input);
+            }
 
             if (_flashUntil > 0f)
             {
-                if (Time.time < _flashUntil) ApplyColor(Color.Lerp(_color, Color.red, 0.75f));
+                bool on = Time.time < _flashUntil;
+                if (on) ApplyColor(Color.Lerp(_color, Color.red, 0.75f));
                 else { _flashUntil = 0f; ApplyColor(_color); }
+                _model?.SetTint(on ? Color.Lerp(Color.white, Color.red, 0.75f) : Color.white);
             }
 
             var cam = Camera.main;
             bool near = cam != null && (cam.transform.position - (worldPos + Vector3.up * 1.0f)).sqrMagnitude < 1.3f * 1.3f;
-            var style = HandConfig.Current;
-            if (near != _hiddenNear || style != _style)
+            if (near != _hiddenNear || _renderersDirty)
             {
                 _hiddenNear = near;
-                _style = style;
-                bool prims = style != RemoteHandStyle.Sprites;
-                foreach (var r in _renderers)
-                {
-                    if (r == null) continue;
-                    bool handPart = r.transform == _hands[0] || r.transform == _hands[1] || r.transform == _arms[0] || r.transform == _arms[1];
-                    r.enabled = !near && (prims || !handPart);
-                }
-            }
-            if (_heldModels != HandConfig.Primitives)
-            {
-                _heldModels = HandConfig.Primitives;
-                for (int i = 0; i < _held.Length; i++) { _held[i]?.Destroy(); _held[i] = null; }
+                _renderersDirty = false;
+                bool model = HasModel;
+                foreach (var r in _renderers) if (r != null) r.enabled = !near && !model;
+                _model?.SetRenderersEnabled(!near);
             }
 
             UpdateHeld(held, Quaternion.Euler(Mathf.Clamp(pitch, -89f, 89f), yaw, 0f), near);
         }
 
+        private bool _heldHide;
+        private readonly bool[] _heldLamp = new bool[2];
+        private readonly float[] _heldIntensity = new float[2];
+
         private void UpdateHeld(HeldSlot[] held, Quaternion aim, bool hideModels)
         {
+            _heldHide = hideModels;
             for (int i = 0; i < _held.Length; i++)
             {
                 var want = held != null && i < held.Length ? held[i] : default;
@@ -222,11 +318,17 @@ namespace ClimbTogether.Game.Players
                 if (v != null && (v.Root == null || v.Prefab != prefab)) { v.Destroy(); v = _held[i] = null; }
                 if (v == null && prefab.Length > 0)
                 {
-                    v = _held[i] = HeldItemVisual.Create(prefab, Root.transform, i < 2 && _heldModels);
+                    v = _held[i] = HeldItemVisual.Create(prefab, Root.transform, i < 2, i == 0);
                     if (v == null) continue;
                 }
                 if (v == null) continue;
                 Vector3 pos;
+                if (i < 2 && HasModel)
+                {
+                    _heldLamp[i] = want.LampOn;
+                    _heldIntensity[i] = want.Intensity;
+                    continue;
+                }
                 if (i < 2)
                 {
                     float kick = Time.time < _useKickUntil[i] ? 0.16f : 0f;
@@ -235,6 +337,37 @@ namespace ClimbTogether.Game.Players
                 else pos = _head.position + aim * new Vector3(0f, 0f, 0.25f);
                 v.Place(pos, aim, want.LampOn, want.Intensity, hideModels);
             }
+        }
+
+        private float _feetOffset;
+        private bool _feetInit;
+        private static int _groundMask = -1;
+
+        private void PlaceFeet(Vector3 worldPos, bool grounded, float dt)
+        {
+            var local = ENT_Player.playerObject;
+            float target = (_bodyCenter.y - _bodyHeight * 0.5f) * _worldScale;
+            if (grounded)
+            {
+                if (_groundMask == -1 && local != null) _groundMask = GroundMask(local.gameObject.layer);
+                int mask = _groundMask == -1 ? ~0 : _groundMask;
+                if (Physics.Raycast(new Vector3(worldPos.x, worldPos.y + target + 0.35f, worldPos.z), Vector3.down, out var hit, 0.7f, mask, QueryTriggerInteraction.Ignore))
+                    target = hit.point.y - worldPos.y;
+            }
+            _feetOffset = _feetInit ? Mathf.Lerp(_feetOffset, target, 1f - Mathf.Exp(-dt * 20f)) : target;
+            _feetInit = true;
+            var t = _model.Root.transform;
+            var lp = t.localPosition;
+            lp.y = _feetOffset;
+            t.localPosition = lp;
+        }
+
+        private static int GroundMask(int playerLayer)
+        {
+            int mask = 0;
+            for (int l = 0; l < 32; l++)
+                if (l != playerLayer && !Physics.GetIgnoreLayerCollision(playerLayer, l)) mask |= 1 << l;
+            return mask;
         }
 
         public void PoseCorpse(Vector3 spot, float yaw, int ignoreLayer)
@@ -258,11 +391,7 @@ namespace ClimbTogether.Game.Players
                 _hands[i].position = hand;
                 _hands[i].localScale = Vector3.one * 0.16f;
                 PlaceArm(_arms[i], shoulder, hand);
-                if (HandConfig.Sprites)
-                    Hands[i].PoseStatic(hand + Vector3.up * 0.03f, Quaternion.LookRotation(Vector3.down, Root.transform.up), HandLook.LocalSkin);
             }
-            if (HandConfig.Current == RemoteHandStyle.Sprites)
-                for (int i = 0; i < 2; i++) { _hands[i].gameObject.SetActive(false); _arms[i].gameObject.SetActive(false); }
             ApplyColor(Color.Lerp(_color, new Color(0.35f, 0.05f, 0.05f), 0.45f));
         }
 
@@ -285,33 +414,12 @@ namespace ClimbTogether.Game.Players
             float crouchDrop = s.Has(PoseFlags.Crouch) ? _bodyHeight * 0.3f : 0f;
             Vector3 eye = worldPos + Vector3.up * (_eyeHeight - crouchDrop);
             var look = Quaternion.Euler(Mathf.Clamp(s.Pitch, -89f, 89f), s.Yaw, 0f);
-            Vector3 p = eye + look * new Vector3(h.View.x, h.View.y, 1f).normalized * HandConfig.HandReach + Vector3.down * 0.18f;
+            Vector3 p = eye + look * new Vector3(h.View.x, h.View.y, 1f).normalized * HandReach + Vector3.down * 0.18f;
             var bodyRot = Quaternion.Euler(0f, s.Yaw, 0f);
             Vector3 local = Quaternion.Inverse(bodyRot) * (p - worldPos);
             float minSide = _bodyRadius + 0.09f, side = i == 0 ? -1f : 1f;
             if (local.x * side < minSide && local.z < _bodyRadius + 0.2f) local.x = side * minSide;
             return worldPos + bodyRot * local;
-        }
-
-        public void ApplyHands(RemotePlayer rp, in PoseState s)
-        {
-            _deadSeen = false;
-            bool sprites = HandConfig.Sprites && !_hiddenNear;
-            bool flash = _flashUntil > 0f && Time.time < _flashUntil;
-            for (int i = 0; i < 2; i++)
-            {
-                var hp = i == 0 ? s.H0 : s.H1;
-                if (PlayerReach.ShowOpen(rp.Peer, i, in hp, rp.Held[i].Prefab)) hp.Pose = 1;
-                Hands[i].Update(_handSmoothed[i], _shoulder[i], HeadPosition, in hp, rp.Held[i].Prefab, rp.Anim[i], rp.Skin, s.Tint, flash, sprites);
-            }
-        }
-
-        public void HandsHidden(bool dead, Vector3 vel, float dt)
-        {
-            if (dead && !_deadSeen)
-                foreach (var h in Hands) h.StartFall(vel);
-            _deadSeen = dead;
-            foreach (var h in Hands) h.TickFall(dt);
         }
 
         public Vector3 IdleHand(int i, Vector3 worldPos, float yaw, float pitch)
@@ -322,8 +430,9 @@ namespace ClimbTogether.Game.Players
 
         public void Destroy()
         {
+            _model?.Destroy();
+            _model = null;
             for (int i = 0; i < _held.Length; i++) { _held[i]?.Destroy(); _held[i] = null; }
-            if (Hands != null) foreach (var h in Hands) h.Destroy();
             if (Root != null) Object.Destroy(Root);
             Root = null;
         }

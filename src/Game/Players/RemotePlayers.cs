@@ -17,8 +17,7 @@ namespace ClimbTogether.Game.Players
         public Vector3 WorldPos;
         public double LastPoseTime;
         public readonly HeldSlot[] Held = new HeldSlot[HeldItems.Slots];
-        public readonly HandSkin Skin = new HandSkin();
-        public readonly HandAnimState[] Anim = { new HandAnimState(), new HandAnimState() };
+        public string Character = "";
 
         public readonly bool[] EventGrip = new bool[2];
         public readonly ushort[] EventLevel = new ushort[2];
@@ -87,7 +86,7 @@ namespace ClimbTogether.Game.Players
                 if (e != null)
                 {
                     if (!e.Alive) CtLog.Info($"[Players] {rp.Name}: new scene, dead state of the previous run dropped");
-                    e.TargetObject = null; e.Entity = null; e.Alive = true; e.Level = LevelSpace.NoLevel;
+                    e.TargetObject = null; e.Entity = null; e.Alive = true; e.Level = LevelSpace.NoLevel; e.DeathLevel = LevelSpace.NoLevel;
                 }
             }
         }
@@ -172,10 +171,9 @@ namespace ClimbTogether.Game.Players
                     {
                         Vector3 h0 = HandWorld(rp, 0, in s, in s.H0, world, out bool g0);
                         Vector3 h1 = HandWorld(rp, 1, in s, in s.H1, world, out bool g1);
-                        rp.Avatar.Apply(world, s.Yaw, s.Pitch, s.Has(PoseFlags.Crouch), h0, g0, h1, g1, dt, rp.Held);
-                        rp.Avatar.ApplyHands(rp, in s);
+                        rp.Avatar.SetCharacter(rp.Character);
+                        rp.Avatar.Apply(world, s.Yaw, s.Pitch, s.Has(PoseFlags.Crouch), h0, g0, h1, g1, dt, rp.Held, s.Flags, s.Move);
                     }
-                    else rp.Avatar.HandsHidden(dead && rp.Resolved, rp.Resolved ? s.Vel : Vector3.zero, dt);
                 }
 
                 if (rp.Proxy != null)
@@ -193,6 +191,11 @@ namespace ClimbTogether.Game.Players
                     entry.Entity = rp.Proxy;
                 }
             }
+        }
+
+        public static void LateTick()
+        {
+            foreach (var rp in All.Values) rp.Avatar?.LateApply();
         }
 
         private static Vector3 HandWorld(RemotePlayer rp, int i, in PoseState s, in HandPose h, Vector3 bodyWorld, out bool gripping)

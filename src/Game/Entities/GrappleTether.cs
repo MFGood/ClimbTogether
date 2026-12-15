@@ -13,6 +13,7 @@ namespace ClimbTogether.Game.Entities
             HarmonyLib.AccessTools.FieldRefAccess<HandItem_Shoot_Grapple, Projectile_Grapple>("grappleProjectile");
 
         private static readonly Dictionary<string, bool> _isGrappleGun = new Dictionary<string, bool>();
+        private static readonly List<GrappleTether> _live = new List<GrappleTether>();
         public static int TetherCount;
 
         private Projectile_Grapple _p;
@@ -59,18 +60,28 @@ namespace ClimbTogether.Game.Entities
             return v;
         }
 
-        private void Update()
+        private void OnEnable() => _live.Add(this);
+        private void OnDisable() => _live.Remove(this);
+
+        internal static void LateTick()
+        {
+            for (int i = _live.Count - 1; i >= 0; i--)
+            {
+                var t = _live[i];
+                if (t == null) { _live.RemoveAt(i); continue; }
+                t.Tick();
+            }
+        }
+
+        private void Tick()
         {
             if (_p == null) return;
             if (Tethered && RemotePlayers.All.TryGetValue(Peer, out var rp) && rp.Avatar != null && rp.Avatar.Visible)
             {
-                var hands = rp.Avatar.Hands;
                 for (int i = 0; i < 2; i++)
                 {
                     if (!IsGrappleGun(rp.Held[i].Prefab)) continue;
-                    var h = hands != null && i < hands.Length ? hands[i] : null;
-                    Vector3 at = h != null && h.Shown && h.Root != null ? h.Root.transform.position : rp.Avatar.HandPoint(i);
-                    _p.ScaleTetherTo(at);
+                    _p.ScaleTetherTo(rp.Avatar.HandWorld(i));
                     _drawn = true;
                     if (!_counted) { _counted = true; TetherCount++; }
                     return;

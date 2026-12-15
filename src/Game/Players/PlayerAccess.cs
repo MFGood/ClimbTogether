@@ -10,6 +10,7 @@ namespace ClimbTogether.Game.Players
     {
         private static readonly AccessTools.FieldRef<ENT_Player, float> _camY = GameReflection.Ref<ENT_Player, float>("camY");
         private static readonly AccessTools.FieldRef<ENT_Player, Vector3> _vel = GameReflection.Ref<ENT_Player, Vector3>("vel");
+        private static readonly AccessTools.FieldRef<ENT_Player, Vector3> _moveAxis = GameReflection.Ref<ENT_Player, Vector3>("moveAxis");
 
         public static bool EntityGrappled(GameEntity e) => GameFields.EntityGrappled != null && e != null && GameFields.EntityGrappled(e);
 
@@ -26,6 +27,13 @@ namespace ClimbTogether.Game.Players
             if (p == null) return Vector3.zero;
             if (_vel != null) return _vel(p);
             return p.cCon != null ? p.cCon.velocity : Vector3.zero;
+        }
+
+        public static Vector2 LocalMove(ENT_Player p)
+        {
+            if (p == null || _moveAxis == null) return Vector2.zero;
+            Vector3 l = p.transform.InverseTransformDirection(_moveAxis(p));
+            return Vector2.ClampMagnitude(new Vector2(l.x, l.z), 1f);
         }
 
         public static bool GameManagerDead
@@ -52,37 +60,6 @@ namespace ClimbTogether.Game.Players
             if (_warned) return;
             _warned = true;
             CtLog.Warn($"[Players] game access '{what}' failed: {e.Message}");
-        }
-
-        public static readonly string[] PoseNames = { "normal", "open", "grab", "sprint", "crouch" };
-
-        public static byte PoseId(ENT_Player.Hand hand)
-        {
-            try
-            {
-                if (hand?.handPoses == null || hand.curBackgroundSprite == null) return 0;
-                foreach (var hp in hand.handPoses)
-                {
-                    if (hp == null || hp.sprite != hand.curBackgroundSprite) continue;
-                    int i = Array.IndexOf(PoseNames, hp.id);
-                    return (byte)(i < 0 ? 0 : i);
-                }
-            }
-            catch { }
-            return 0;
-        }
-
-        public static bool IsPoseSprite(ENT_Player.Hand hand)
-        {
-            try
-            {
-                if (hand == null) return true;
-                if (hand.curForegroundSprite != null) return false;
-                if (hand.curBackgroundSprite == null || hand.handPoses == null) return true;
-                foreach (var hp in hand.handPoses) if (hp != null && hp.sprite == hand.curBackgroundSprite) return true;
-                return false;
-            }
-            catch { return true; }
         }
     }
 }

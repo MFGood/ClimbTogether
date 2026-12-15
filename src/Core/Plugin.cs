@@ -63,6 +63,8 @@ namespace ClimbTogether
                 CtLog.Error("ClimbTogether failed to initialise", e);
             }
         }
+
+        private void OnDestroy() => UI.CharacterPreview.Shutdown();
     }
 
     internal sealed class Runner : MonoBehaviour

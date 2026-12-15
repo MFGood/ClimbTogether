@@ -21,7 +21,7 @@ namespace ClimbTogether.Game.Players
         {
             _hasLastSent = false;
             HeldItems.ForceResend();
-            HandLook.ForceResend();
+            CharacterChoice.ForceResend();
             _nextSend = 0f;
         }
 
@@ -106,7 +106,7 @@ namespace ClimbTogether.Game.Players
             if (!Net.Active || p == null) return;
 
             HeldItems.TickSend(p);
-            HandLook.TickSend(p);
+            CharacterChoice.TickSend();
 
             float now = Time.unscaledTime;
             if (now < _nextSend) return;
@@ -133,6 +133,7 @@ namespace ClimbTogether.Game.Players
             if (pitch > 180f) pitch -= 360f;
             s.Pitch = pitch;
             s.Vel = p.dead ? Vector3.zero : PlayerAccess.Velocity(p);
+            s.Move = p.dead || p.IsLocked() ? Vector2.zero : PlayerAccess.LocalMove(p);
             var f = PoseFlags.None;
             if (p.IsCrouching()) f |= PoseFlags.Crouch;
             if (p.IsSprinting()) f |= PoseFlags.Sprint;
@@ -150,7 +151,6 @@ namespace ClimbTogether.Game.Players
             {
                 s.H0 = SampleHand(p, p.hands[0], s.Level, s.Pos);
                 s.H1 = SampleHand(p, p.hands[1], s.Level, s.Pos);
-                try { if (p.hands[0].handSprite != null) { s.Tint = (Color32)p.hands[0].handSprite.color; s.Tint.a = 255; } } catch { }
             }
             return s;
         }
@@ -158,15 +158,22 @@ namespace ClimbTogether.Game.Players
         private static HandPose SampleHand(ENT_Player p, ENT_Player.Hand h, ushort level, Vector3 bodyLocal)
         {
             if (h == null) return default;
-            var hp = new HandPose
-            {
-                State = (byte)h.interactState,
-                Pose = PlayerAccess.PoseId(h),
-            };
+            var hp = new HandPose { State = (byte)h.interactState };
             try { hp.Grip = Mathf.Clamp01(h.GetGripStrengthPercent()); } catch { hp.Grip = 1f; }
             try { hp.RelPos = LevelSpace.ToLocal(level, h.GetHoldWorldPosition()) - bodyLocal; } catch { hp.RelPos = Vector3.zero; }
             if (float.IsNaN(hp.RelPos.x)) hp.RelPos = Vector3.zero;
-            HandLook.SampleView(p, h, ref hp);
+            try
+            {
+                var hi = h.GetHandItem();
+                Transform vis = hi != null ? hi.transform : h.handModel;
+                var cam = p.cam != null ? p.cam.transform : null;
+                if (vis != null && cam != null)
+                {
+                    Vector3 c = cam.InverseTransformPoint(vis.position);
+                    if (c.z > 0.05f) hp.View = new Vector2(c.x / c.z, c.y / c.z);
+                }
+            }
+            catch (Exception e) { CtLog.Debug("[Players] hand view sample: " + e.Message); }
             return hp;
         }
 

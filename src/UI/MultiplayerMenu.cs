@@ -14,8 +14,8 @@ namespace ClimbTogether.UI
     {
         private static GameUiKit _kit;
         private static string _tab = "session";
-        private static Button _tabSession, _tabKeys;
-        private static GameObject _sessionPage, _keysPage;
+        private static Button _tabSession, _tabCharacters, _tabKeys;
+        private static GameObject _sessionPage, _charactersPage, _keysPage;
 
         private static RectTransform _offline, _online;
         private static TMP_InputField _name, _target;
@@ -46,6 +46,7 @@ namespace ClimbTogether.UI
         public static bool SelectTab(string id)
         {
             string t = string.Equals(id, "keys", StringComparison.OrdinalIgnoreCase) ? "keys"
+                     : string.Equals(id, "characters", StringComparison.OrdinalIgnoreCase) ? "characters"
                      : string.Equals(id, "session", StringComparison.OrdinalIgnoreCase) ? "session" : null;
             if (t == null) return false;
             if (t != _tab) KeyBinds.CancelCapture("tab changed");
@@ -76,6 +77,7 @@ namespace ClimbTogether.UI
         {
             if (!IsOpen) return;
             KeyBinds.CancelCapture("the menu closed");
+            CharactersTab.SetVisible(false);
             SaveName();
             IsOpen = false;
             if (_kit != null && _kit.Canvas != null) _kit.Canvas.gameObject.SetActive(false);
@@ -88,8 +90,15 @@ namespace ClimbTogether.UI
         internal static void Update()
         {
             if (!IsOpen) return;
-            if (_kit == null || _kit.Canvas == null) { IsOpen = false; UiInput.SetMenuOpen(false); return; }
-            try { Refresh(); }
+            if (_kit == null || _kit.Canvas == null)
+            {
+                KeyBinds.CancelCapture("the menu closed");
+                CharactersTab.SetVisible(false);
+                IsOpen = false;
+                UiInput.SetMenuOpen(false);
+                return;
+            }
+            try { GameUi.ApplyScale(_kit); Refresh(); }
             catch (Exception e) { CtLog.Debug("[UI] menu refresh: " + e.Message); }
         }
 
@@ -123,6 +132,7 @@ namespace ClimbTogether.UI
             if (_kit.Bar != null)
             {
                 _tabSession = GameUi.Button(_kit.Bar, true, "Session", 180f, 50f, () => SelectTab("session"));
+                _tabCharacters = GameUi.Button(_kit.Bar, true, "Characters", 180f, 50f, () => SelectTab("characters"));
                 _tabKeys = GameUi.Button(_kit.Bar, true, "Key Bindings", 180f, 50f, () => SelectTab("keys"));
                 var flex = new GameObject("CT_Flex", typeof(RectTransform));
                 flex.transform.SetParent(_kit.Bar, false);
@@ -131,6 +141,8 @@ namespace ClimbTogether.UI
 
             _sessionPage = Page("Session");
             BuildSession(_sessionPage.transform);
+            _charactersPage = Page("Characters");
+            CharactersTab.Build(_charactersPage.transform);
             _keysPage = Page("Keys");
             KeyBindsTab.Build(_keysPage.transform, _kit.Bar);
         }
@@ -152,13 +164,16 @@ namespace ClimbTogether.UI
         private static void ApplyTab()
         {
             if (_kit == null) return;
-            bool keys = _tab == "keys";
-            Hud.Show(_sessionPage?.transform, !keys);
+            bool keys = _tab == "keys", chars = _tab == "characters", session = !keys && !chars;
+            Hud.Show(_sessionPage?.transform, session);
+            Hud.Show(_charactersPage?.transform, chars);
             Hud.Show(_keysPage?.transform, keys);
-            GameUi.Select(_tabSession, !keys, true);
+            GameUi.Select(_tabSession, session, true);
+            GameUi.Select(_tabCharacters, chars, true);
             GameUi.Select(_tabKeys, keys, true);
-            GameUi.Set(_kit.PageTitle, keys ? "KEY BINDINGS" : "SESSION");
+            GameUi.Set(_kit.PageTitle, keys ? "KEY BINDINGS" : chars ? "CHARACTERS" : "SESSION");
             KeyBindsTab.SetVisible(keys);
+            CharactersTab.SetVisible(chars && IsOpen);
         }
 
         private static void BuildSession(Transform page)
@@ -259,7 +274,8 @@ namespace ClimbTogether.UI
         private static void Refresh()
         {
             KeyBindsTab.Refresh();
-            if (_tab == "keys") return;
+            CharactersTab.Refresh();
+            if (_tab == "keys" || _tab == "characters") return;
             var state = SessionControl.State;
             bool offline = state == SessionState.Offline;
             Hud.Show(_offline, offline);
