@@ -108,11 +108,17 @@ namespace ClimbTogether.Game.Players
         }
 
 
+        private static ushort _nextDeathLevel = LevelSpace.NoLevel;
+        private static Vector3 _nextDeathLocal;
+
+        internal static void SetNextDeathSpot(ushort level, Vector3 local) { _nextDeathLevel = level; _nextDeathLocal = local; }
+
         public static void OnLocalDeath(ENT_Player p, string type, Damageable.DamageInfo killInfo = null)
         {
             if (p == null || Spectator.Active || _gameOverRan) return;
             _localDeathType = type ?? "";
             ushort lvl = LevelSpace.ToLocal(p.transform.position, out var local);
+            if (_nextDeathLevel != LevelSpace.NoLevel) { lvl = _nextDeathLevel; local = _nextDeathLocal; _nextDeathLevel = LevelSpace.NoLevel; }
             CtLog.Info($"[Players] local player died ({type}) in level {lvl}; spectating until respawn");
             try { p.KillEffects(type ?? ""); } catch { }
             _hasPending = false;
@@ -339,7 +345,7 @@ namespace ClimbTogether.Game.Players
             foreach (var p in Net.Peers) if (p.Id != Net.LocalPeer && p.InGame && !_dead.ContainsKey(p.Id)) { allDead = false; break; }
             if (allDead)
             {
-                if (now < _teamReviveUntil || DiskReload.Running) return;
+                if (now < _teamReviveUntil || DiskReload.Running || Game.World.SessionPause.WaitingCount > 0) return;
                 if (_allDeadSince < 0f) _allDeadSince = now;
                 else if (now - _allDeadSince >= GameOverConfirmSeconds)
                 {

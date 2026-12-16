@@ -19,7 +19,7 @@ At first we played with other mods, but we were not happy with their synchroniza
 - **Events.** Game events are started by the host and play out the same for everyone
 - **Pause.** Pause stops the game for everyone
 - **Death and respawn.** A dead player watches the killcam, then spectates living teammates. Every computer has a RESPAWN button that revives all dead players next to the one who pressed it (for roaches from the shared pool). The run ends only when everyone is dead.
-- **Reconnecting.** After a crash, a player returns to their place with the same health, items and perks. New players appear next to a teammate.
+- **Reconnecting.** When a player disconnects, the game pauses for everyone until they reconnect, and they return to their place with the same health, items and perks. The host can press P to continue without them; they then rejoin dead and spectate until the normal respawn rules bring them back. New players appear next to a teammate.
 - **Player characters.** Other players are shown as animated 3D characters: they walk, climb with their hands on the real grip points, hold items, reload, swing and show gun recoil
 - **Grabbing players.** You can grab a teammate who holds out a free hand and hang from them. The physics of the interaction is properly worked out: a chain of players weighs more than one, so the stamina of a player holding another drains faster.
 

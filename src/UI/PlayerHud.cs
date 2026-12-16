@@ -160,7 +160,17 @@ namespace ClimbTogether.UI
             uint mask = SessionPause.Mask;
             foreach (var p in PlayerRegistry.All)
                 if (p != null && p.Peer < 32 && (mask & (1u << p.Peer)) != 0) { if (names.Length > 0) names.Append(", "); names.Append(p.Name); }
-            GameUi.Set(_pauseBy, names.Length > 0 ? Hud.NoParse("by " + names) : "");
+            string by = names.Length > 0 ? "by " + names : "";
+            bool waiting = SessionPause.WaitingShown;
+            _pause.sizeDelta = new Vector2(0f, waiting ? 160f : 104f);
+            if (!waiting) { GameUi.Set(_pauseBy, by.Length > 0 ? Hud.NoParse(by) : ""); return; }
+            string who = SessionPause.WaitingCount > 1
+                ? $"Players {SessionPause.Waiting} have disconnected; waiting for them to reconnect."
+                : $"Player {SessionPause.Waiting} has disconnected; waiting for them to reconnect.";
+            string text = Hud.NoParse(who);
+            if (by.Length > 0) text = Hud.NoParse(by) + "\n" + text;
+            if (Net.IsHost) text += "\n<color=#FFD24A>Press P to continue.</color>";
+            GameUi.Set(_pauseBy, text);
         }
     }
 }

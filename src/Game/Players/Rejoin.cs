@@ -55,8 +55,10 @@ namespace ClimbTogether.Game.Players
         public const byte ModeFresh = 0, ModeRejoin = 1, ModeContinue = 2;
         private const int ChunkBytes = 12 * 1024;
 
-        private static ConfigEntry<bool> _enabled, _newcomersJoinTeam;
+        private static ConfigEntry<bool> _enabled, _newcomersJoinTeam, _pauseOnDisconnect;
         public static bool Enabled => _enabled == null || _enabled.Value;
+        public static bool PauseOnDisconnect => _pauseOnDisconnect == null || _pauseOnDisconnect.Value;
+        internal static bool Settled;
 
         public static readonly PlayerRecordBook Book = new PlayerRecordBook();
         private static uint _bookRun = uint.MaxValue;
@@ -86,6 +88,8 @@ namespace ClimbTogether.Game.Players
         {
             _enabled = ConfigKeys.Bind(ConfigKeys.Rules, "RestorePlayers", true,
                 "Host: remember every player's state (items, perks, health, place, alive/dead) for the whole run and give it back when they rejoin after a crash or disconnect.");
+            _pauseOnDisconnect = ConfigKeys.Bind(ConfigKeys.Rules, "PauseOnDisconnect", true,
+                "Host: when a player disconnects from a running run, pause the game for everyone until they reconnect. The host can press P to continue without them; they then rejoin as dead and spectate until the normal respawn rules bring them back.");
             _newcomersJoinTeam = ConfigKeys.Bind(ConfigKeys.Rules, "NewcomersJoinTeam", true,
                 "Host: a player joining a running run for the first time starts next to a living teammate instead of the start pad.");
         }
@@ -102,7 +106,7 @@ namespace ClimbTogether.Game.Players
         private static void ResetLocal()
         {
             _reporting = false; _lastSig = ""; _dirtySince = -1f; _lastFullAt = -100f; _lastHeaderAt = -100f;
-            _pending = null; _clientAsm.Reset(); _guardUntil = 0f; Restoring = false;
+            _pending = null; _clientAsm.Reset(); _guardUntil = 0f; Restoring = false; Settled = false;
         }
 
         internal static void OnSceneLoaded(string sceneName)
@@ -185,6 +189,7 @@ namespace ClimbTogether.Game.Players
             Book.EndRestore(key);
             _hostAsm.Remove(ctx.Sender);
             CtLog.Info($"[Rejoin] {info?.Name ?? "#" + ctx.Sender} [{key}] {(m.Applied ? "applied its restore" : "started fresh")} (mode {m.Mode}): {m.Note}");
+            SessionPause.HostReconnected(key);
             ResendMass();
             if (m.Mode == ModeFresh && !m.Applied && m.RunId == HostRun && (_newcomersJoinTeam == null || _newcomersJoinTeam.Value)
                 && m.Note != null && m.Note.StartsWith("running"))
@@ -238,6 +243,22 @@ namespace ClimbTogether.Game.Players
             string key = KeyOf(p);
             Book.EndRestore(key);
             if (Book.TryGet(key, out var rec)) CtLog.Info($"[Rejoin] {p.Name} left; kept the record for a rejoin: {rec}");
+            if (PauseOnDisconnect && p.InGame && RunLifecycle.HostRunActive && !CL_GameManager.runHasEnded && !string.IsNullOrEmpty(key))
+                SessionPause.HostAwait(key, p.Name);
+        }
+
+        internal static void MarkLeftDead(string key, string name)
+        {
+            if (!Net.IsHost || string.IsNullOrEmpty(key) || !RunLifecycle.HostRunActive) return;
+            HostCheckRun();
+            if (!Book.TryGet(key, out var rec))
+            {
+                rec = new PlayerRecord { Key = key, Name = name ?? "", RunId = HostRun };
+                Book.Put(rec);
+            }
+            if (!rec.Alive) return;
+            rec.Alive = false; rec.Seq++;
+            CtLog.Info($"[Rejoin] {name} [{key}]: the host continued without it; counted as dead at level {rec.Level} {rec.LevelName}, it rejoins spectating");
         }
 
         private static void HostOnReport(byte peer, byte[] blob)
@@ -439,6 +460,7 @@ namespace ClimbTogether.Game.Players
                 LastRestore = $"fresh (run {run})";
                 CtLog.Info($"[Rejoin] the host has no record of this player in run {run}: fresh start");
                 Net.Send(new PlayerRestoredMsg { RunId = run, Mode = ModeFresh, Applied = false, Note = starting ? "starting" : "running" }, Target.Host);
+                Settled = true;
                 EndShield(starting ? 0f : 8f);
                 _reporting = true; _nextCheck = Time.unscaledTime + 1f;
                 return;
@@ -455,6 +477,12 @@ namespace ClimbTogether.Game.Players
             if (p == null || CL_GameManager.gMan == null || !RunLifecycle.ClientWorldBuilt || !RunLifecycle.ClientStarted || !JoinSync.IsSynced || !WorldLoader.isLoaded) return;
             float waited = Time.unscaledTime - _pendingSince;
             var rec = _pending;
+            if (!rec.Alive)
+            {
+                _pending = null;
+                ApplyDead(p, rec);
+                return;
+            }
             Vector3? spot = null;
             string where = "";
             if (rec.Level != 0 && LevelSpace.TryGetLevel(rec.Level, out var t) && t != null && t.gameObject.activeInHierarchy
@@ -525,6 +553,41 @@ namespace ClimbTogether.Game.Players
                 try { p.Kill("rejoin", null); } catch (Exception e) { CtLog.Warn("[Rejoin] kill: " + e.Message); }
             }
             EndShield(3f);
+            Settled = true;
+            Net.Send(new PlayerRestoredMsg { RunId = _pendingRun, Mode = _pendingMode, Applied = applied, Note = where }, Target.Host);
+            _reporting = true; _nextCheck = Time.unscaledTime + 1f; _lastSig = ""; _dirtySince = Time.unscaledTime;
+        }
+
+        private static void ApplyDead(ENT_Player p, PlayerRecord rec)
+        {
+            string before = Summarize(p);
+            bool applied = false;
+            Restoring = true;
+            try
+            {
+                if (!string.IsNullOrEmpty(rec.StateJson))
+                {
+                    var sd = JsonUtility.FromJson<ENT_Player.SaveData>(rec.StateJson);
+                    if (sd != null) { sd.LoadDataIntoPlayer(p, true, true, true); applied = true; }
+                }
+            }
+            catch (Exception e) { CtLog.Error("[Rejoin] applying the host's record", e); }
+            finally { Restoring = false; }
+            string after = Summarize(p);
+            string mode = _pendingMode == ModeRejoin ? "rejoin" : "continue";
+            bool known = rec.Level != 0 && rec.Level < AreaRules.ChamberMin;
+            string where = known ? $"dead (left in level {rec.Level} {rec.LevelName})" : "dead";
+            LastRestore = $"{mode} {where}: {after}";
+            CtLog.Info($"[Rejoin] restored from the host's record ({mode}) as {where}, not placed back | before: {before} | after: {after}");
+            _guardUntil = 0f;
+            EndShield(0f);
+            if (!Spectator.IsOutOfPlay(p))
+            {
+                if (known) DeathFlow.SetNextDeathSpot(rec.Level, new Vector3(rec.X, rec.Y, rec.Z));
+                try { p.Kill("rejoin", null); } catch (Exception e) { CtLog.Warn("[Rejoin] kill: " + e.Message); }
+                DeathFlow.SetNextDeathSpot(LevelSpace.NoLevel, Vector3.zero);
+            }
+            Settled = true;
             Net.Send(new PlayerRestoredMsg { RunId = _pendingRun, Mode = _pendingMode, Applied = applied, Note = where }, Target.Host);
             _reporting = true; _nextCheck = Time.unscaledTime + 1f; _lastSig = ""; _dirtySince = Time.unscaledTime;
         }
