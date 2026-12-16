@@ -159,6 +159,7 @@ namespace ClimbTogether.Game.World
                 {
                     lvl.OnLevelActivate();
                     WorldLoader.onLevelActivate?.Invoke(li);
+                    lvl.CycleColliders();
                 }
                 _foreignActive.Add(li);
             }
@@ -232,6 +233,7 @@ namespace ClimbTogether.Game.World
             {
                 lvl.OnLevelActivate();
                 WorldLoader.onLevelActivate?.Invoke(__0);
+                lvl.CycleColliders();
             }
             __result = true;
             return false;

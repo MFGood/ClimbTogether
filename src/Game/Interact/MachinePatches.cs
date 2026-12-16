@@ -21,6 +21,15 @@ namespace ClimbTogether.Game.Interact
         }
     }
 
+    [HarmonyPatch(typeof(ENV_VendingMachine), nameof(ENV_VendingMachine.Start))]
+    internal static class Patch_ENV_VendingMachine_Start
+    {
+        private static void Postfix(ENV_VendingMachine __instance)
+        {
+            if (Net.IsHost && Devices.Rolled(__instance)) Devices.Broadcast(__instance, DeviceKind.Vending);
+        }
+    }
+
     [HarmonyPatch(typeof(ENV_VendingMachine), "GenerateOptions")]
     internal static class Patch_ENV_VendingMachine_GenerateOptions
     {

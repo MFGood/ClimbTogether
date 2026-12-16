@@ -197,17 +197,33 @@ namespace ClimbTogether.Game.Players
             string before = Rejoin.Summarize(p);
             try
             {
-                if (p.HasPerk("Perk_AnomalousBonds")) { CtLog.Info("[Saves] Anomalous Bonds: the inventory is kept"); return; }
+                bool bonds = p.HasPerk("Perk_AnomalousBonds");
                 inv.RescanInventory();
                 if (inv.itemHands != null)
                     for (int h = 0; h < inv.itemHands.Length; h++) if (inv.itemHands[h]?.currentItem != null) inv.DestroyItemInHand(h);
                 bool hammer = false;
+                var lost = bonds ? CL_AssetManager.GetItemObjectPrefab("Item_Floppy_Lost")?.GetComponent<Item_Object>() : null;
+                if (bonds && lost == null) CtLog.Warn("[Saves] Anomalous Bonds: no Item_Floppy_Lost asset");
+                int converted = 0;
                 foreach (var it in new List<Item>(inv.bagItems))
                 {
                     if (it == null) continue;
-                    if (it.HasTag("savewithdisk")) { if (it.HasTag("hammer")) hammer = true; continue; }
+                    if (bonds || it.HasTag("savewithdisk")) hammer |= it.HasTag("hammer");
+                    if (bonds)
+                    {
+                        if (lost == null || !it.HasTag("disk") || it.prefabName == lost.name) continue;
+                        var pos = it.bagPosition; var rot = it.bagRotation;
+                        it.Destroy();
+                        var clone = lost.itemData.GetClone();
+                        clone.bagRotation = rot;
+                        inv.AddItemToInventoryScreen(pos, clone, true, true, false);
+                        converted++;
+                        continue;
+                    }
+                    if (it.HasTag("savewithdisk")) continue;
                     it.Destroy();
                 }
+                if (bonds) CtLog.Info($"[Saves] Anomalous Bonds: {converted} disk(s) turned into lost floppies, the rest is kept");
                 if (!hammer)
                 {
                     var go = CL_AssetManager.GetAssetGameObject("Item_Hammer");

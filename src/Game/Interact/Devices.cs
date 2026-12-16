@@ -33,7 +33,16 @@ namespace ClimbTogether.Game.Interact
         {
             if (!Net.Active) return;
             _byLevel.Remove(level);
-            if (Net.IsHost) _hostIndexed[level] = Time.time;
+            if (Net.IsHost && root != null)
+            {
+                foreach (var vm in root.GetComponentsInChildren<ENV_VendingMachine>(true))
+                {
+                    if (vm == null || Rolled(vm)) continue;
+                    try { vm.Start(); }
+                    catch (Exception e) { CtLog.Debug("[Devices] early vendor roll: " + e.Message); }
+                }
+                _hostIndexed[level] = Time.time;
+            }
             _pendingStates.ApplyResolvable();
         }
 
@@ -61,13 +70,15 @@ namespace ClimbTogether.Game.Interact
                 if (StaticIds.TryGet(rv.transform, out var id)) yield return (id, DeviceKind.RationVendor, rv);
         }
 
-        private static bool Ready(MonoBehaviour dev) => !(dev is ENV_VendingMachine vm) || HasGenerated(vm);
+        internal static bool Rolled(ENV_VendingMachine vm) => vm != null && (HasGenerated(vm) || !vm.randomGeneration);
+
+        private static bool Ready(MonoBehaviour dev) => !(dev is ENV_VendingMachine vm) || Rolled(vm);
 
         private static string StateOf(MonoBehaviour dev)
         {
             try
             {
-                if (dev is ENV_VendingMachine vm) return HasGenerated(vm) ? vm.GetSaveInfo().data : null;
+                if (dev is ENV_VendingMachine vm) return Rolled(vm) ? vm.GetSaveInfo().data : null;
                 if (dev is ENV_RationVendor rv) return rv.door != null ? rv.GetSaveInfo().data : null;
             }
             catch (Exception e) { CtLog.Debug("[Devices] state: " + e.Message); }

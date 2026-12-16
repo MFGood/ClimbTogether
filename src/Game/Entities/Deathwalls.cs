@@ -20,7 +20,7 @@ namespace ClimbTogether.Game.Entities
         private bool _hasPos;
 
         public override float SendRateHz => 8f;
-        public override float RelevanceRadius => 250f;
+        public override bool AlwaysRelevant => true;
 
         internal static DeathwallNet Attach(DEN_Deathwall w)
         {

@@ -158,7 +158,7 @@ namespace ClimbTogether.Game.Interact
             DenyReason? deny = null;
             if (_taken.ContainsKey(m.Id)) deny = DenyReason.Taken;
             else if (ni == null || ni.ItemObject == null) deny = DenyReason.Gone;
-            else if (!ni.gameObject.activeInHierarchy) deny = DenyReason.Taken;
+            else if (!ni.gameObject.activeSelf) deny = DenyReason.Taken;
             else if (!ni.ItemObject.canPickup) deny = DenyReason.NotAllowed;
             else if (!InteractScope.InRange(ctx.Sender, ni.transform.position, 12f)) deny = DenyReason.NotAllowed;
             else if (PickupFilter != null && !PickupFilter(m.Id, ctx.Sender)) deny = DenyReason.NotAllowed;

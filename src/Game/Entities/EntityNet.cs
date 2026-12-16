@@ -229,9 +229,11 @@ namespace ClimbTogether.Game.Entities
 
         private void ApplySnap(in Snap s)
         {
-            if (!LevelSpace.TryToWorld(s.Level, s.Pos, out var wp)) return;
+            if (!LevelSpace.TryToWorld(s.Level, s.Pos, out var wp) || !Players.Finite.Ok(wp)) return;
+            var rot = LevelSpace.RotToWorld(s.Level, s.Rot);
+            if (!Players.Finite.Ok(rot.x) || !Players.Finite.Ok(rot.y) || !Players.Finite.Ok(rot.z) || !Players.Finite.Ok(rot.w)) return;
             var t = Entity.transform;
-            t.SetPositionAndRotation(wp, LevelSpace.RotToWorld(s.Level, s.Rot));
+            t.SetPositionAndRotation(wp, rot);
         }
 
         protected Vector3 PuppetVelocity { get; private set; }

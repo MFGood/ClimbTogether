@@ -79,7 +79,16 @@ namespace ClimbTogether.Game.Interact
                 var ml = t.GetComponent<M_Level>();
                 return ml != null ? ml.GetParentRoot() : t;
             }
-            try { return WorldLoader.GetCurrentLevelParentRoot(); } catch { return null; }
+            try
+            {
+                if (PrivateChambers.LocalInsideAny())
+                {
+                    var cur = WorldLoader.instance != null ? WorldLoader.instance.GetCurrentBranch()?.currentLevel?.GetLevel() : null;
+                    if (cur != null) return cur.GetParentRoot();
+                }
+                return WorldLoader.GetCurrentLevelParentRoot();
+            }
+            catch { return null; }
         }
 
         public static ushort LevelFor(Transform t)
