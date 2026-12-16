@@ -105,6 +105,14 @@ namespace ClimbTogether.Game.World
             return best;
         }
 
+        public static ushort LocateNear(Vector3 world, float maxDist)
+        {
+            ushort id = Locate(world);
+            if (id == LevelSpace.NoLevel || !_byNet.TryGetValue(id, out var r) || r.Level == null) return LevelSpace.NoLevel;
+            Contains(r.Level, world, out float d);
+            return d <= maxDist * maxDist ? id : LevelSpace.NoLevel;
+        }
+
         private static bool Contains(M_Level l, Vector3 world, out float sqrDist)
         {
             var p = l.transform.worldToLocalMatrix.MultiplyPoint3x4(world);

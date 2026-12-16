@@ -51,7 +51,7 @@ namespace ClimbTogether.Game.Interact
             if (_requests.Count < 64) _requests.Add((peer, level, Time.time));
         }
 
-        public static void OnLevelForgotten(ushort level) { _hostIndexed.Remove(level); _byLevel.Remove(level); }
+        public static void OnLevelForgotten(ushort level) { _hostIndexed.Remove(level); _byLevel.Remove(level); _pendingStates.ForgetLevel(level); }
 
         private static List<(NetId id, DeviceKind kind, MonoBehaviour dev)> DevicesOf(ushort level, Transform root)
         {

@@ -14,20 +14,24 @@ namespace ClimbTogether.Game.World
     internal static class Streaming
     {
         public const int KeepBelow = 3;
+        public const float NearLevel = 60f;
+        public const double PinStaleSeconds = 15.0;
 
         private static readonly HashSet<LevelInfo> _keep = new HashSet<LevelInfo>();
         private static readonly Dictionary<M_Level, LevelInfo> _infoByLevel = new Dictionary<M_Level, LevelInfo>();
         private static int _keepFrame = -1, _mapsFrame = -1;
         public static int KeepCount => _keep.Count;
 
-        public static LevelInfo LevelInfoOf(NetPlayer p)
+        public static LevelInfo LevelInfoOf(NetPlayer p) => LevelInfoOf(p, float.PositiveInfinity);
+
+        public static LevelInfo LevelInfoOf(NetPlayer p, float maxDist)
         {
             if (p == null) return null;
             M_Level lvl = null;
             if (p.Level != LevelSpace.NoLevel) LevelChain.TryGetLevel(p.Level, out lvl);
             if (lvl == null)
             {
-                ushort id = LevelChain.Locate(p.Position);
+                ushort id = float.IsPositiveInfinity(maxDist) ? LevelChain.Locate(p.Position) : LevelChain.LocateNear(p.Position, maxDist);
                 if (id != LevelSpace.NoLevel) LevelChain.TryGetLevel(id, out lvl);
             }
             return LevelInfoOf(lvl);
@@ -105,13 +109,20 @@ namespace ClimbTogether.Game.World
                 var p = all[i];
                 if (p == null || p.IsLocal) continue;
                 if (ScriptedUnload.Relaxed && !p.Alive) continue;
-                var li = LevelInfoOf(p);
+                if (!InWorld(p)) continue;
+                var li = LevelInfoOf(p, NearLevel);
                 for (int depth = 0; li != null && li.branch != branch && depth < 16; depth++) li = li.branch?.parentLevel;
                 if (li == null || li.branch != branch) continue;
                 int idx = branch.levelTracker.IndexOf(li);
                 if (idx >= 0 && (min < 0 || idx < min)) min = idx;
             }
             return min;
+        }
+
+        private static bool InWorld(NetPlayer p)
+        {
+            if (!Game.Players.RemotePlayers.All.TryGetValue(p.Peer, out var rp) || rp == null) return false;
+            return rp.HasState && rp.LastPoseTime > 0 && Net.Time - rp.LastPoseTime <= PinStaleSeconds;
         }
 
         public static void HostContinueForRemotes(WorldLoader wl)
