@@ -27,4 +27,11 @@ foreach ($model in Get-ChildItem (Join-Path $root 'models') -Directory -ErrorAct
     Copy-Item $json, (Join-Path $model.FullName $bundle) $target -Force
     Write-Host "Character $($model.Name) deployed"
 }
+foreach ($kind in @('perks', 'trinkets')) {
+    $art = Join-Path $root "assets\$kind"
+    if (-not (Test-Path $art)) { continue }
+    $target = Join-Path $dest "assets\$kind"
+    New-Item -ItemType Directory -Force $target | Out-Null
+    Copy-Item (Join-Path $art '*.png') $target -Force
+}
 Write-Host "ClimbTogether deployed to $dest"

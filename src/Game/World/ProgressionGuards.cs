@@ -115,7 +115,13 @@ namespace ClimbTogether.Game.World
     [HarmonyPatch(typeof(CL_SaveManager), nameof(CL_SaveManager.SaveLastSessionToFile))]
     internal static class Patch_CL_SaveManager_SaveLastSessionToFile
     {
-        private static bool Prefix() { if (!Net.Active) return true; ProgressionGuards.Blocked("SaveLastSessionToFile"); return false; }
+        private static bool Prefix(bool removeLastDisk)
+        {
+            if (!Net.Active) return true;
+            ProgressionGuards.Blocked("SaveLastSessionToFile");
+            CoopSaves.WriteLastSession(removeLastDisk);
+            return false;
+        }
     }
 
     [CriticalPatch]

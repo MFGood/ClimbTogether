@@ -87,6 +87,7 @@ namespace ClimbTogether.Game.Entities
             yield return AccessTools.Method(typeof(UT_RadiusSpawner), nameof(UT_RadiusSpawner.Spawn));
             yield return AccessTools.Method(typeof(UT_TriggerSpawner), nameof(UT_TriggerSpawner.Spawn));
             yield return AccessTools.Method(typeof(UT_MeshFaceSpawner), nameof(UT_MeshFaceSpawner.Spawn));
+            yield return AccessTools.Method(typeof(UT_Hunter_Controller), nameof(UT_Hunter_Controller.SpawnOrTeleportHunters));
             foreach (var m in AccessTools.GetDeclaredMethods(typeof(UT_ObjectSpawner)))
                 if (m.Name.StartsWith("Spawn")) yield return m;
         }

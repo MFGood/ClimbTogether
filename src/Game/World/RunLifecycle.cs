@@ -223,6 +223,8 @@ namespace ClimbTogether.Game.World
             ClientConfig = cfg;
             if (runChanged) { try { ClientRunChanged?.Invoke(); } catch (Exception e) { CtLog.Error("[World] run change handler", e); } }
             ClientFollowing = true;
+            CtLog.Info($"[World] following host progression: {cfg.Progression.Count} unlocks, {cfg.FacilityUpgrades.Count} facility upgrades, {cfg.StatUnlocks.Count} stat item unlocks, xp {cfg.Experience}");
+            HostProgression.Recheck();
             ClientWorldBuilt = false;
             ClientStarted = false;
             _clientAlreadyRunning = m.AlreadyRunning;

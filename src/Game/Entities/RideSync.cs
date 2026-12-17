@@ -16,6 +16,22 @@ namespace ClimbTogether.Game.Entities
 
         internal bool Riding => _riding;
 
+        private static readonly HashSet<RideAuthority> _live = new HashSet<RideAuthority>();
+
+        private void OnEnable() => _live.Add(this);
+        private void OnDisable() => _live.Remove(this);
+
+        internal static bool IsRiding(byte peer)
+        {
+            foreach (var r in _live)
+            {
+                if (r == null || r._net == null || !r._net.IsRegistered) continue;
+                if (peer == Net.LocalPeer) { if (r._riding || r.LocalRiding()) return true; continue; }
+                if (peer != NetConst.HostPeer && r._net.Authority == peer) return true;
+            }
+            return false;
+        }
+
         internal static void TryAttach(EntityNet n)
         {
             if (n == null || n.Entity == null || n.GetComponent<RideAuthority>() != null) return;

@@ -45,6 +45,14 @@ namespace ClimbTogether.Game.Players
         private bool _renderersDirty = true;
 
         public string CharacterId => _characterId ?? "";
+
+        public void CollectRenderers(System.Collections.Generic.List<Renderer> into)
+        {
+            into.Clear();
+            if (Root == null || !Root.activeInHierarchy) return;
+            foreach (var r in Root.GetComponentsInChildren<Renderer>(false))
+                if (r != null && r.enabled && !(r is ParticleSystemRenderer) && !(r is LineRenderer) && !(r is TrailRenderer)) into.Add(r);
+        }
         internal CharacterModel Model => _model;
         public bool HasModel => _model != null && _model.Root != null;
 

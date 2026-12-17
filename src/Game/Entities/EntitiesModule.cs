@@ -42,6 +42,7 @@ namespace ClimbTogether.Game.Entities
             Net.On<EntityTakenMsg>(EntityPickups.OnTakenMsg);
             RoachSync.Init();
             MotherSync.Init();
+            RatKingSync.Init();
             RoachCounter.Init();
 
             NetSpawner.RegisterKind(SpawnKinds.Entity, EntitySpawns.Factory);

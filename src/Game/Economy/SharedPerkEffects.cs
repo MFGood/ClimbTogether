@@ -39,7 +39,36 @@ namespace ClimbTogether.Game.Economy
         private static Dictionary<string, Perk> _assets;
         private static readonly Dictionary<string, float> _lastCheck = new Dictionary<string, float>();
         internal static int TeamScope;
-        public static int Checks, TeamHits, TraderHits;
+        [ThreadStatic] internal static int PersonalScope;
+        public static int Checks, TeamHits, TraderHits, PersonalChecks;
+
+        internal static bool IsPersonal(string id) => !string.IsNullOrEmpty(id) && id.IndexOf("PitonEnthusiast", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private static HashSet<string> _personalFlags;
+        public static int PersonalFlagsKept;
+
+        internal static bool IsPersonalFlag(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            if (_personalFlags == null)
+            {
+                var set = new HashSet<string>(StringComparer.Ordinal);
+                try
+                {
+                    var perks = CL_AssetManager.GetFullCombinedAssetDatabase()?.perkAssets;
+                    if (perks == null) return false;
+                    foreach (var p in perks)
+                        if (p != null && IsPersonal(p.id) && p.flags != null)
+                            foreach (var f in p.flags) if (!string.IsNullOrEmpty(f)) set.Add(f);
+                }
+                catch (Exception e) { CtLog.Debug("[Economy] personal perk flag scan failed: " + e.Message); return false; }
+                _personalFlags = set;
+                CtLog.Info($"[Economy] personal perk flags kept on the owner's machine: [{string.Join(",", set)}]");
+            }
+            if (!_personalFlags.Contains(name)) return false;
+            PersonalFlagsKept++;
+            return true;
+        }
 
         public static void Init() => Net.On<TeamPerksMsg>(OnTeamPerks);
 
@@ -143,6 +172,7 @@ namespace ClimbTogether.Game.Economy
             var wanted = new HashSet<string>();
             foreach (var id in _team)
             {
+                if (IsPersonal(id)) continue;
                 var a = Asset(id);
                 if (a?.flags != null) foreach (var f in a.flags) if (!string.IsNullOrEmpty(f)) wanted.Add(f);
             }
@@ -162,6 +192,12 @@ namespace ClimbTogether.Game.Economy
         internal static float SpawnCheck(SSM_PerkChecker c)
         {
             string id = c.perk != null ? c.perk.id : c.perkID;
+            if (PersonalScope > 0)
+            {
+                PersonalChecks++;
+                var mine = ENT_Player.GetPlayer();
+                return mine != null && !string.IsNullOrEmpty(id) && mine.HasPerk(id) ? c.trueValue : c.falseValue;
+            }
             float v = EconomyMath.SpawnCheck(Team, id, c.trueValue, c.falseValue);
             Checks++;
             if (v == c.trueValue && v != c.falseValue) TeamHits++;
@@ -215,7 +251,7 @@ namespace ClimbTogether.Game.Economy
         internal static bool InFloorUpdate;
 
         public static string Describe()
-            => $"team perks {(Net.IsClient ? (_haveHostSet ? "host" : "local") : "host")} [{string.Join(",", Team ?? new string[0])}] flags [{string.Join(",", _managedFlags)}] checks={Checks} teamHits={TeamHits} traderHits={TraderHits}";
+            => $"team perks {(Net.IsClient ? (_haveHostSet ? "host" : "local") : "host")} [{string.Join(",", Team ?? new string[0])}] flags [{string.Join(",", _managedFlags)}] checks={Checks} teamHits={TeamHits} personal={PersonalChecks} traderHits={TraderHits}";
     }
 
 
@@ -227,6 +263,18 @@ namespace ClimbTogether.Game.Economy
             if (!Net.Active || __instance == null) return true;
             __result = SharedPerkEffects.SpawnCheck(__instance);
             return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(HandholdModule_ModuleSpawnChance), nameof(HandholdModule_ModuleSpawnChance.Initialize))]
+    internal static class Patch_HandholdSpawnChance_Personal
+    {
+        private static void Prefix() { if (Net.Active) SharedPerkEffects.PersonalScope++; }
+
+        private static Exception Finalizer(Exception __exception)
+        {
+            if (SharedPerkEffects.PersonalScope > 0) SharedPerkEffects.PersonalScope--;
+            return __exception;
         }
     }
 

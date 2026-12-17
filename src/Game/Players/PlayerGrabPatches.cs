@@ -132,7 +132,7 @@ namespace ClimbTogether.Game.Players
         private static void Prefix(ENT_Player __instance, ENT_Player.Hand curhand, out float __state)
         {
             __state = float.NaN;
-            if (!Net.Active || curhand == null || !(PlayerGrab.LocalLoad > 1.001f) || !PlayerGrabPatches.IsLocalLive(__instance)) return;
+            if (!Net.Active || curhand == null || !(PlayerGrab.LocalLoad > 1.001f) || !PlayerGrabPatches.IsLocalLive(__instance) || Economy.CoopPerks.LegUp.IgnoreLoad) return;
             __state = curhand.gripStrength;
         }
 
@@ -154,7 +154,7 @@ namespace ClimbTogether.Game.Players
             __state = new Vector2(float.NaN, 0f);
             if (!Net.Active || !PlayerGrabPatches.IsLocalLive(__instance)) return;
             bool dev = Time.time < PlayerGrabPatches.DevClimbUntil;
-            bool slow = GrabConfig.ClimbSlow && PlayerGrab.LocalLoad > 1.001f;
+            bool slow = GrabConfig.ClimbSlow && PlayerGrab.LocalLoad > 1.001f && !Economy.CoopPerks.LegUp.IgnoreLoad;
             if (!dev && !slow) return;
             var a = PlayerGrabPatches.InputAxis(__instance);
             __state = a;

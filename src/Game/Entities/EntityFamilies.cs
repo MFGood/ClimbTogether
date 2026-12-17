@@ -54,7 +54,7 @@ namespace ClimbTogether.Game.Entities
 
             if (typeof(DEN_Hopper_Tick).IsAssignableFrom(t)) return EntityFamily.Tick;
             if (typeof(DEN_Hunter).IsAssignableFrom(t)) return EntityFamily.Segmented;
-            if (typeof(DEN_Teeth).IsAssignableFrom(t) || typeof(DEN_Face).IsAssignableFrom(t)) return EntityFamily.Singleton;
+            if (typeof(DEN_Teeth).IsAssignableFrom(t) || typeof(DEN_Face).IsAssignableFrom(t) || typeof(DEN_RatKing).IsAssignableFrom(t)) return EntityFamily.Singleton;
             if (typeof(DEN_Barnacle).IsAssignableFrom(t)) return EntityFamily.Barnacle;
             if (typeof(DEN_Turret).IsAssignableFrom(t) || typeof(DEN_GantryTurret).IsAssignableFrom(t)) return EntityFamily.Turret;
             if (typeof(DEN_BasicDenizen_Flier_Swarm).IsAssignableFrom(t)) return EntityFamily.Swarm;

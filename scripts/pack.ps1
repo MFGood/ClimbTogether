@@ -55,6 +55,15 @@ foreach ($model in Get-ChildItem $models -Directory -ErrorAction SilentlyContinu
     Write-Host "Character $($model.Name) packed"
 }
 
+foreach ($kind in @('perks', 'trinkets')) {
+    $art = Join-Path $root "assets\$kind"
+    if (-not (Test-Path $art)) { continue }
+    $target = Join-Path $plugins "assets\$kind"
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    Copy-Item (Join-Path $art '*.png') $target
+    Write-Host "Art $kind packed"
+}
+
 $zip = Join-Path $dist "$name-$version.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem

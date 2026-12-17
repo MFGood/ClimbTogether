@@ -200,6 +200,7 @@ namespace ClimbTogether.Game.Players
             Spectator.End();
             try
             {
+                TakeOverGuard.ReleaseAll();
                 p.Revive();
                 p.GetTagger()?.RemoveTag("Dead");
                 p.Teleport(world, Quaternion.Euler(0f, yaw, 0f));

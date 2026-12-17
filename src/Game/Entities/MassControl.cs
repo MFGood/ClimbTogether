@@ -278,7 +278,15 @@ namespace ClimbTogether.Game.Entities
         internal static readonly AccessTools.FieldRef<DEN_DeathFloor, float> SpeedMult = AccessTools.FieldRefAccess<DEN_DeathFloor, float>("speedMult");
 
         private struct MSnap { public float Y; public float V; }
-        private static MSnap Lerp(in MSnap a, in MSnap b, float t) => new MSnap { Y = Mathf.LerpUnclamped(a.Y, b.Y, t), V = Mathf.Lerp(a.V, b.V, t) };
+        public const float JumpMeters = 5f;
+        public static int Jumps;
+
+        private static MSnap Lerp(in MSnap a, in MSnap b, float t)
+        {
+            if (Mathf.Abs(b.Y - a.Y) > JumpMeters) return t < 1f ? a : b;
+            t = Mathf.Clamp01(t);
+            return new MSnap { Y = Mathf.Lerp(a.Y, b.Y, t), V = Mathf.Lerp(a.V, b.V, t) };
+        }
         private readonly SnapshotBuffer<MSnap> _buf = new SnapshotBuffer<MSnap>(Lerp, 32);
 
         public DEN_DeathFloor Floor { get; private set; }
@@ -357,6 +365,11 @@ namespace ClimbTogether.Game.Entities
             bool active = r.ReadBool(), canKill = r.ReadBool(), started = r.ReadBool(), rubber = r.ReadBool();
             bool objectActive = r.ReadBool();
             if (r.Overflow || HasAuthority) return;
+            if (HasState && Mathf.Abs(y - RepY) > JumpMeters)
+            {
+                Jumps++;
+                CtLog.Info($"[Entities] host mass jumped from y {RepY + LevelSpace.WorldOffset().y:0.0} to {y + LevelSpace.WorldOffset().y:0.0}: taken as a jump, not interpolated");
+            }
             _buf.Push(time, new MSnap { Y = y, V = v });
             RepY = y; RepV = v;
             _repActive = active; _repCanKill = canKill; _repObject = objectActive;

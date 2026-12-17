@@ -21,6 +21,7 @@ namespace ClimbTogether.Game.World
 
             RunLifecycle.Init();
             FlagSync.Init();
+            HostProgression.Init();
             BranchSync.Init();
             SessionPause.Init();
             Net.On<ChainChunkMsg>(OnChainChunk);

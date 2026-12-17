@@ -164,6 +164,17 @@ namespace ClimbTogether.Game.Interact
         private static void Postfix(CL_Handhold __instance) { if (Net.Active && !Net.Suppressed) Handholds.AfterStopInteract(__instance); }
     }
 
+    [HarmonyPatch(typeof(HandholdModule_GrantItemOnRelease), nameof(HandholdModule_GrantItemOnRelease.GiveItem))]
+    internal static class Patch_GrantItemOnRelease_GiveItem
+    {
+        private static void Prefix(HandholdModule_GrantItemOnRelease __instance, out bool __state) => __state = Handholds.GrantDone(__instance);
+
+        private static void Postfix(HandholdModule_GrantItemOnRelease __instance, bool __state)
+        {
+            try { Handholds.AfterGrant(__instance, __state); } catch (Exception e) { CtLog.Error("[Handholds] piton pull", e); }
+        }
+    }
+
     [HarmonyPatch(typeof(HandItem_Piton), nameof(HandItem_Piton.PitonHit))]
     internal static class Patch_HandItem_Piton_PitonHit
     {

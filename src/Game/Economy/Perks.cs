@@ -35,6 +35,8 @@ namespace ClimbTogether.Game.Economy
 
         private static readonly Dictionary<byte, Dictionary<string, RemotePerk>> _remote = new Dictionary<byte, Dictionary<string, RemotePerk>>();
         private static readonly Dictionary<byte, string> _remoteSummary = new Dictionary<byte, string>();
+        private static readonly Dictionary<byte, HashSet<string>> _remoteSets = new Dictionary<byte, HashSet<string>>();
+        private static readonly Dictionary<byte, Dictionary<string, int>> _remoteStacks = new Dictionary<byte, Dictionary<string, int>>();
         private static string _lastSentSig = "";
         private static float _nextPoll;
         internal static readonly AccessTools.FieldRef<PerkModule, Perk> ModulePerk = AccessTools.FieldRefAccess<PerkModule, Perk>("perk");
@@ -76,7 +78,7 @@ namespace ClimbTogether.Game.Economy
                 string s = r.ReadString(4096);
                 if (r.Overflow) return;
                 if (peer == Net.LocalPeer || peer >= NetConst.MaxPlayers) continue;
-                if (string.IsNullOrEmpty(s)) _remoteSummary.Remove(peer); else _remoteSummary[peer] = s;
+                SetSummary(peer, s);
             }
             if (r.Overflow) return;
             SharedPerkEffects.ReadJoin(r);
@@ -85,10 +87,25 @@ namespace ClimbTogether.Game.Economy
         public static void Reset()
         {
             foreach (var peer in new List<byte>(_remote.Keys)) OnPeerLeft(peer);
-            _remote.Clear(); _remoteSummary.Clear(); _lastSentSig = "";
+            _remote.Clear(); _remoteSummary.Clear(); _remoteSets.Clear(); _remoteStacks.Clear(); _lastSentSig = "";
         }
 
         public static string RemoteSummary(byte peer) => _remoteSummary.TryGetValue(peer, out var s) ? s : "";
+
+        public static bool RemoteHas(byte peer, string id) => !string.IsNullOrEmpty(id) && _remoteSets.TryGetValue(peer, out var set) && set.Contains(id);
+
+        private static void SetSummary(byte peer, string s)
+        {
+            if (string.IsNullOrEmpty(s)) { _remoteSummary.Remove(peer); _remoteSets.Remove(peer); return; }
+            _remoteSummary[peer] = s;
+            _remoteSets[peer] = new HashSet<string>(s.Split(','));
+        }
+
+        public static int RemoteStack(byte peer, string id)
+        {
+            if (!RemoteHas(peer, id)) return 0;
+            return _remoteStacks.TryGetValue(peer, out var st) && st.TryGetValue(id, out int n) ? Mathf.Max(1, n) : 1;
+        }
 
 
         internal static void MarkDirty() => _nextPoll = 0f;
@@ -128,7 +145,10 @@ namespace ClimbTogether.Game.Economy
         private static void OnList(PerkList m, MessageContext ctx)
         {
             if (ctx.IsLocal || m.Ids == null) return;
-            _remoteSummary[ctx.Sender] = string.Join(",", m.Ids);
+            SetSummary(ctx.Sender, string.Join(",", m.Ids));
+            var stacks = new Dictionary<string, int>();
+            for (int i = 0; i < m.Ids.Length; i++) if (!string.IsNullOrEmpty(m.Ids[i])) stacks[m.Ids[i]] = m.Stacks[i];
+            _remoteStacks[ctx.Sender] = stacks;
             if (!Net.IsHost) return;
             if (!_remote.TryGetValue(ctx.Sender, out var set)) _remote[ctx.Sender] = set = new Dictionary<string, RemotePerk>();
             var seen = new HashSet<string>();
@@ -156,7 +176,7 @@ namespace ClimbTogether.Game.Economy
                 var asset = CL_AssetManager.GetPerkAsset(rp.Id);
                 if (asset == null) return;
                 if (SessionBans.IsBannedPerk(asset)) { CtLog.Info($"[Perks] {rp.Id} of a remote player is disabled in multiplayer: no host proxy"); return; }
-                if (asset.flags != null) foreach (var f in asset.flags) CL_GameManager.SetGameFlag(f, true);
+                if (asset.flags != null && !SharedPerkEffects.IsPersonal(rp.Id)) foreach (var f in asset.flags) CL_GameManager.SetGameFlag(f, true);
                 if (!HasWorldModule(asset)) return;
                 rp.Proxy = UnityEngine.Object.Instantiate(asset);
                 rp.Proxy.stackAmount = Mathf.Max(1, rp.Stack);
@@ -194,6 +214,8 @@ namespace ClimbTogether.Game.Economy
         public static void OnPeerLeft(byte peer)
         {
             _remoteSummary.Remove(peer);
+            _remoteSets.Remove(peer);
+            _remoteStacks.Remove(peer);
             if (!_remote.TryGetValue(peer, out var set)) return;
             foreach (var rp in set.Values) DestroyProxy(rp);
             _remote.Remove(peer);
@@ -209,7 +231,7 @@ namespace ClimbTogether.Game.Economy
                     if (rp.Proxy == null || rp.Proxy.modules == null) continue;
                     foreach (var mod in rp.Proxy.modules)
                     {
-                        if (mod is PerkModule_MassController mc) MassSpeed.Apply(mc.massMult);
+                        if (mod is PerkModule_MassController mc) { if (pl != null && pl.Alive) MassSpeed.Apply(mc.massMult); }
                         else if (mod is PerkModule_Hunted h && pl != null && pl.Alive && pl.TargetObject != null && !ClimbTogether.Game.Interact.Areas.IsAway(pl) && Time.time >= rp.NextHuntCheck)
                         {
                             rp.NextHuntCheck = Time.time + 1f;
@@ -235,12 +257,19 @@ namespace ClimbTogether.Game.Economy
 
     public static class MassSpeed
     {
-        private static readonly System.Reflection.MethodInfo FaceGlobal = AccessTools.Method(typeof(DEN_Face), "SetGlobalUpdateSpeedMultiplier");
+        private static readonly Action<float> FaceGlobal = FaceDelegate();
+
+        private static Action<float> FaceDelegate()
+        {
+            var m = AccessTools.Method(typeof(DEN_Face), "SetGlobalUpdateSpeedMultiplier");
+            if (m == null || !m.IsStatic) return null;
+            try { return AccessTools.MethodDelegate<Action<float>>(m); } catch { return null; }
+        }
 
         public static Action<float> Apply = mult =>
         {
             if (DEN_DeathFloor.instance != null) DEN_DeathFloor.instance.SetUpdateSpeedMultiplier(mult);
-            try { FaceGlobal?.Invoke(null, new object[] { mult }); } catch { }
+            try { FaceGlobal?.Invoke(mult); } catch { }
         };
     }
 

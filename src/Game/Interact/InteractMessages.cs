@@ -60,7 +60,7 @@ namespace ClimbTogether.Game.Interact
     }
 
 
-    public enum HandholdEventKind : byte { Break = 0, PitonBreak = 1 }
+    public enum HandholdEventKind : byte { Break = 0, PitonBreak = 1, PitonTaken = 2 }
 
     [NetMessage(MsgIds.InteractBase + 10, RateLimit = 20)]
     public struct HandholdEvent : INetMessage

@@ -15,6 +15,7 @@ namespace ClimbTogether.Game.Interact
             Items.Init();
             Props.Init();
             Handholds.Init();
+            Lightning.Init();
             Artifacts.Init();
             Clickables.Init();
             Devices.Init();

@@ -149,9 +149,18 @@ namespace ClimbTogether.Game.Events
             TryApplyCold();
         }
 
+        private static string _lastAnnounced;
+        private static float _lastAnnouncedAt = -10f;
+        public static int AnnouncementsSent, AnnouncementsSkipped;
+
         internal static void BroadcastAnnouncement(AudioClip clip, AudioClip tone, bool force)
         {
             if (clip == null) return;
+            if (clip.name == _lastAnnounced && Time.unscaledTime - _lastAnnouncedAt < 2f) return;
+            _lastAnnounced = clip.name;
+            _lastAnnouncedAt = Time.unscaledTime;
+            AnnouncementsSent++;
+            CtLog.Info($"[Events] announcement '{clip.name}' picked on the host: shared");
             Net.Send(new EvAnnouncementMsg { Clip = clip.name, Tone = tone != null ? tone.name : "", Force = force }, Target.Others);
         }
 
@@ -211,11 +220,28 @@ namespace ClimbTogether.Game.Events
     [HarmonyPatch(typeof(AnnouncementController), nameof(AnnouncementController.StartAnnouncement))]
     internal static class AnnouncementController_StartAnnouncement_Patch
     {
-        private static bool Prefix() => !EventsRuntime.Silent;
+        private static bool Prefix(AnnouncementController __instance, AudioClip announcementClip)
+        {
+            if (EventsRuntime.Silent) return false;
+            if (!Net.IsClient || announcementClip != null) return true;
+            EventsWorld.AnnouncementsSkipped++;
+            __instance.ResetAnnouncementTimer();
+            return false;
+        }
 
         private static void Postfix(AudioClip announcementClip, AudioClip toneClip, bool force)
         {
             if (Net.IsHost && EventsWorld.CaptureAnnouncements > 0) EventsWorld.BroadcastAnnouncement(announcementClip, toneClip, force);
+        }
+    }
+
+    [HarmonyPatch(typeof(AnnouncementController), nameof(AnnouncementController.GetClipAndCategoryFromCategoryList))]
+    internal static class AnnouncementController_PickClip_Patch
+    {
+        private static void Postfix(ref AnnouncementController.AnnouncementClip outClip, ref AnnouncementController.AnnouncementCategory outCat)
+        {
+            if (!Net.IsHost || outClip == null || outClip.clip == null) return;
+            EventsWorld.BroadcastAnnouncement(outClip.clip, outCat != null ? outCat.tone : null, false);
         }
     }
 

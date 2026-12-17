@@ -156,6 +156,7 @@ namespace ClimbTogether.Game.Entities
             if (AI != null && AI.target != null) { var p = AIPlayer.ForTransform(AI.target); if (p != null) targetPeer = p.Peer; }
             w.WriteByte(targetPeer);
             w.WriteHalf(Entity != null ? Mathf.Round(Entity.health * 10f) / 10f : 0f);
+            w.WriteBool(Entity == null || ActiveInLevel(Entity.transform));
 
             WriteExtra(w);
             Aim.Write(w);
@@ -182,9 +183,11 @@ namespace ClimbTogether.Game.Entities
             int stateIdx = r.ReadByte();
             byte targetPeer = r.ReadByte();
             float health = r.ReadHalf();
+            bool hostActive = r.ReadBool();
             ReadExtra(r, time);
             Aim.Read(r);
             if (r.Overflow || HasAuthority || Entity == null || TakenLocally) return;
+            FollowHostActive(hostActive);
 
             _buf.Push(time, s);
             if (!_hasSnap && !PoseOverridden) { _hasSnap = true; ApplySnap(s); }
@@ -204,6 +207,53 @@ namespace ClimbTogether.Game.Entities
         }
 
         protected virtual void ReadExtra(BitReader r, double time) { }
+
+        private int _hostActive = -1;
+        private bool _shownByHost;
+        public static int ShownByHost, HiddenByHost;
+
+        internal static bool ActiveInLevel(Transform t)
+        {
+            for (var x = t; x != null; x = x.parent)
+            {
+                if (LevelSpace.TryGetId(x, out _)) return true;
+                if (!x.gameObject.activeSelf) return false;
+            }
+            return true;
+        }
+
+        private void FollowHostActive(bool hostActive)
+        {
+            int now = hostActive ? 1 : 0;
+            if (now == _hostActive || !Id.IsStatic || Entity.dead) return;
+            bool first = _hostActive < 0;
+            _hostActive = now;
+            bool mine = ActiveInLevel(Entity.transform);
+            if (hostActive == mine) return;
+            try
+            {
+                using (Net.Suppress())
+                {
+                    if (hostActive)
+                    {
+                        var chain = new List<GameObject>();
+                        for (var x = Entity.transform; x != null && !LevelSpace.TryGetId(x, out _); x = x.parent)
+                            if (!x.gameObject.activeSelf) chain.Add(x.gameObject);
+                        for (int i = chain.Count - 1; i >= 0; i--) chain[i].SetActive(true);
+                        _shownByHost = true;
+                        ShownByHost++;
+                        CtLog.Info($"[Entities] {Entity.name} ({Id}) is active on the host but was hidden here: shown ({chain.Count} object(s))");
+                    }
+                    else if (!first || _shownByHost)
+                    {
+                        Entity.gameObject.SetActive(false);
+                        HiddenByHost++;
+                        CtLog.Info($"[Entities] {Entity.name} ({Id}) was hidden on the host: hidden here too");
+                    }
+                }
+            }
+            catch (Exception e) { CtLog.Warn($"[Entities] active state of {name}: {e.Message}"); }
+        }
 
         private void ApplyState(int idx)
         {

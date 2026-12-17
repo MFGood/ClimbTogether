@@ -24,6 +24,13 @@ namespace ClimbTogether.Game.Players
 
         public static byte LocalMask => _localMask;
 
+        internal static void HoldOpen(int hand, float seconds)
+        {
+            if (hand < 0 || hand >= DevHoldUntil.Length) return;
+            DevHoldUntil[hand] = Mathf.Max(DevHoldUntil[hand], Time.unscaledTime + seconds);
+            _resend = true;
+        }
+
         public static void Init() => Net.On<GrabReachMsg>(OnReach);
 
 

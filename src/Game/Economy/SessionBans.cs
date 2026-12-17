@@ -254,4 +254,17 @@ namespace ClimbTogether.Game.Economy
             __result = SessionBans.FilterLoadout(__result);
         }
     }
+
+    [HarmonyPatch(typeof(ENT_Player), nameof(ENT_Player.GetSlowTimeBuffMult))]
+    internal static class Patch_ENT_Player_GetSlowTimeBuffMult_Session
+    {
+        private static bool _logged;
+
+        private static void Postfix(ref float __result)
+        {
+            if (!Net.Active || __result == 1f) return;
+            if (!_logged) { _logged = true; CtLog.Info($"[Economy] a slow-time buff ({__result:0.###}x) was ignored: time runs at the same speed for every player in a session"); }
+            __result = 1f;
+        }
+    }
 }

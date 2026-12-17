@@ -496,9 +496,20 @@ namespace ClimbTogether.Game.Players
         }
 
 
+        private static readonly float[] _quietUntil = new float[16];
+
+        internal static void Quiet(byte supporter, float seconds)
+        {
+            if (supporter >= _react.Length) return;
+            _quietUntil[supporter] = Mathf.Max(_quietUntil[supporter], Time.time + seconds);
+            _react[supporter] = Vector3.zero;
+            _reactSteps[supporter] = 0;
+        }
+
         internal static void AddReaction(byte supporter, Vector3 r)
         {
             if (supporter >= _react.Length || float.IsNaN(r.x) || float.IsNaN(r.y) || float.IsNaN(r.z)) return;
+            if (Time.time < _quietUntil[supporter]) return;
             _react[supporter] += r;
             _reactSteps[supporter]++;
         }
@@ -609,7 +620,7 @@ namespace ClimbTogether.Game.Players
         private static void ClearImpulses()
         {
             PendingImpulse = Vector3.zero;
-            for (int i = 0; i < _react.Length; i++) { _react[i] = Vector3.zero; _reactSteps[i] = 0; }
+            for (int i = 0; i < _react.Length; i++) { _react[i] = Vector3.zero; _reactSteps[i] = 0; _quietUntil[i] = 0f; }
         }
 
 

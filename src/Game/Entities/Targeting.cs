@@ -37,6 +37,8 @@ namespace ClimbTogether.Game.Entities
             if (dead != null) foreach (var k in dead) _next.Remove(k);
         }
 
+        private static readonly HashSet<Transform> _seen = new HashSet<Transform>();
+
         internal static void CheckForNearest(AITargetComponent tc, Vector3 pos, float scanRadius, AISightComponent sight, Transform self)
         {
             ref var buf = ref Cache(tc);
@@ -47,7 +49,8 @@ namespace ClimbTogether.Game.Entities
 
             Transform bestT = null; ObjectTagger bestTag = null; GameEntity bestE = null;
             float bestD = float.MaxValue;
-            var seen = new HashSet<Transform>();
+            var seen = _seen;
+            seen.Clear();
             for (int i = 0; i < num; i++)
             {
                 var col = buf[i];

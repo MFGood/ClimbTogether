@@ -37,7 +37,7 @@ namespace ClimbTogether.Game.Interact
             "ENV_DenizenSecurityLockout", "ENV_BearTrap", "ENV_WarpFissure", "UT_Damage",
             "CL_Button", "CL_ToggleButton", "CL_HoldButton", "CL_HoldLever", "UT_InsertableItem", "UT_ItemInteractor",
             "DEN_DeathwallManager", "DEN_Deathwall", "UT_FaceController", "ENV_DenizenWaveZone", "ENV_TickEggSack",
-            "UT_GantryTurret_Controller",
+            "UT_GantryTurret_Controller", "UT_RatKing_Controller", "UT_Hunter_Controller",
             "UT_SpawnEntityByID", "UT_ObjectSpawner", "UT_SPT_Spawner", "UT_TriggerSpawner", "UT_RadiusSpawner",
             "UT_SpawnEntity", "UT_SpawnTableSpawner", "UT_MeshFaceSpawner",
         };

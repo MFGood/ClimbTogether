@@ -84,8 +84,10 @@ namespace ClimbTogether.Game.Interact
             {
                 if (tz == null || !ZoneRelay.TargetsPlayers(tz.entityTags) || !StaticIds.TryGet(tz.transform, out var id) || !id.IsStatic) continue;
                 if (ZoneRides.Classify(tz, out _, out _, out _)) continue;
-                bool enter = ClosesDoor(tz.onEnter), exit = ClosesDoor(tz.onExit);
+                bool walls = StartsDeathwall(tz.onEnter);
+                bool enter = walls || ClosesDoor(tz.onEnter), exit = ClosesDoor(tz.onExit);
                 if (!enter && !exit) continue;
+                if (walls) CtLog.Info($"[Doors] zone {tz.name} ({id}) starts moving mass walls: it waits until every living player has entered it");
                 Add(new Zone { Id = id, Level = level, Trigger = tz, Col = tz.GetComponent<Collider>(), GateEnter = enter, GateExit = exit, Generators = enter ? BranchGenerators(tz.onEnter) : null, Closes = enter ? DoorSwitches.Doorish(DoorSwitchTargets.Collect(tz.onEnter)) : null });
                 n++;
             }
@@ -148,6 +150,29 @@ namespace ClimbTogether.Game.Interact
             });
 
 
+        internal static bool StartsDeathwall(UnityEventBase ev) => StartsDeathwall(ev, 0, new HashSet<UnityEventBase>());
+
+        private static bool StartsDeathwall(UnityEventBase ev, int depth, HashSet<UnityEventBase> seen)
+        {
+            if (ev == null || depth > 6 || !seen.Add(ev)) return false;
+            try
+            {
+                int n = ev.GetPersistentEventCount();
+                for (int i = 0; i < n; i++)
+                {
+                    var target = ev.GetPersistentTarget(i);
+                    if (target == null) continue;
+                    string m = ev.GetPersistentMethodName(i) ?? "";
+                    if (target is DEN_DeathwallManager && m.StartsWith("Start")) return true;
+                    if (target is DEN_Deathwall && (m == nameof(DEN_Deathwall.ForceStart) || m == nameof(DEN_Deathwall.OnDeathwallStart))) return true;
+                    foreach (var sub in CloserRules.Relayed(ev, i, target, m, CloserRules.Rules.Current))
+                        if (StartsDeathwall(sub, depth + 1, seen)) return true;
+                }
+            }
+            catch (Exception e) { CtLog.Debug("[Doors] deathwall scan: " + e.Message); }
+            return false;
+        }
+
         internal static bool ClosesDoor(UnityEventBase ev) => CloserRules.Closes(ev, LegacyScan ? CloserRules.Rules.Legacy : CloserRules.Rules.Current);
 
         internal static string GateKindOf(Component c, string field)
@@ -155,7 +180,7 @@ namespace ClimbTogether.Game.Interact
             switch (c)
             {
                 case UT_TriggerZone tz when ZoneRelay.TargetsPlayers(tz.entityTags) && !ZoneRides.Classify(tz, out _, out _, out _):
-                    if (field == "onEnter" && ClosesDoor(tz.onEnter)) return "zone: fires once every living player entered";
+                    if (field == "onEnter" && (ClosesDoor(tz.onEnter) || StartsDeathwall(tz.onEnter))) return "zone: fires once every living player entered";
                     if (field == "onExit" && ClosesDoor(tz.onExit)) return "zone exit: fires once no living player is inside";
                     return null;
                 case UT_PlayerTriggerRadius pr:

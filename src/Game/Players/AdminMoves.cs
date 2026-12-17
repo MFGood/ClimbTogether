@@ -181,7 +181,7 @@ namespace ClimbTogether.Game.Players
             return a + Vector3.up * 0.3f;
         }
 
-        private static void SwitchBranchTo(ushort level)
+        internal static void SwitchBranchTo(ushort level)
         {
             var wl = WorldLoader.instance;
             if (wl == null || level == LevelSpace.NoLevel || !LevelChain.TryGetLevel(level, out var ml) || ml == null) return;

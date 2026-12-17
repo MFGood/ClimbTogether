@@ -41,13 +41,38 @@ namespace ClimbTogether.Game.Interact
             Report(new HandholdEvent { Id = id, Kind = HandholdEventKind.PitonBreak }, true);
         }
 
+        private static readonly AccessTools.FieldRef<HandholdModule, CL_Handhold> ModuleHandhold = AccessTools.FieldRefAccess<HandholdModule, CL_Handhold>("handhold");
+        private static readonly AccessTools.FieldRef<HandholdModule_GrantItemOnRelease, bool> GrantDestroyed = AccessTools.FieldRefAccess<HandholdModule_GrantItemOnRelease, bool>("hasDestroyed");
+        public static int PitonsTaken;
+
+        internal static bool GrantDone(HandholdModule_GrantItemOnRelease m) => m != null && GrantDestroyed(m);
+
+        internal static void AfterGrant(HandholdModule_GrantItemOnRelease m, bool doneBefore)
+        {
+            if (!Net.Active || Net.Suppressed || m == null || doneBefore || !GrantDestroyed(m)) return;
+            var hh = ModuleHandhold(m);
+            if (hh == null) return;
+            var anchor = hh.GetComponent<NetAnchor>();
+            if (anchor == null || !anchor.IsRegistered || !anchor.Id.IsDynamic)
+            {
+                CtLog.Info($"[Handholds] local player pulled {hh.name} out, but it has no shared id: nothing to remove for others");
+                return;
+            }
+            var id = anchor.Id;
+            PitonsTaken++;
+            CtLog.Info($"[Handholds] local player pulled {hh.name} ({id}) out: removing it for everyone");
+            Report(new HandholdEvent { Id = id, Kind = HandholdEventKind.PitonTaken }, true);
+        }
+
+        private static bool Removes(HandholdEventKind k) => k == HandholdEventKind.PitonBreak || k == HandholdEventKind.PitonTaken;
+
         private static void Report(HandholdEvent ev, bool permanent)
         {
             if (Net.IsHost)
             {
                 if (permanent) Ledger.Record(ev.Id, LedgerKind.HandholdBroken);
                 Net.Send(ev, Target.Others);
-                if (ev.Kind == HandholdEventKind.PitonBreak && ev.Id.IsDynamic) NetSpawner.Despawn(ev.Id);
+                if (Removes(ev.Kind) && ev.Id.IsDynamic) NetSpawner.Despawn(ev.Id);
             }
             else Net.Send(ev, Target.Host);
         }
@@ -59,12 +84,20 @@ namespace ClimbTogether.Game.Interact
             var hh = InteractScope.Resolve<CL_Handhold>(m.Id);
             if (Net.IsHost)
             {
-                if (hh == null) return;
-                bool permanent = m.Kind == HandholdEventKind.PitonBreak || (hh is CL_Handhold_Breakable b && b.hideOnBreak);
+                if (hh == null)
+                {
+                    if (!Removes(m.Kind)) return;
+                    if (m.Id.IsStatic) Ledger.Record(m.Id, LedgerKind.HandholdBroken);
+                    Net.Send(m, Target.AllExcept(ctx.Sender));
+                    if (m.Id.IsDynamic) NetSpawner.Despawn(m.Id);
+                    CtLog.Info($"[Handholds] removal of {m.Id} from peer {ctx.Sender} relayed without a host copy");
+                    return;
+                }
+                bool permanent = Removes(m.Kind) || (hh is CL_Handhold_Breakable b && b.hideOnBreak);
                 Apply(hh, m.Kind);
                 if (permanent) Ledger.Record(m.Id, LedgerKind.HandholdBroken);
                 Net.Send(m, Target.AllExcept(ctx.Sender));
-                if (m.Kind == HandholdEventKind.PitonBreak && m.Id.IsDynamic) NetSpawner.Despawn(m.Id);
+                if (Removes(m.Kind) && m.Id.IsDynamic) NetSpawner.Despawn(m.Id);
                 return;
             }
             if (hh == null) { if (m.Id.IsStatic) Ledger.ApplyLater(m.Id, LedgerKind.HandholdBroken); return; }
@@ -83,7 +116,7 @@ namespace ClimbTogether.Game.Interact
                     }
                     else
                     {
-                        if (hh.breakObject != null) UnityEngine.Object.Instantiate(hh.breakObject, hh.transform.position, hh.transform.rotation);
+                        if (kind != HandholdEventKind.PitonTaken && hh.breakObject != null) UnityEngine.Object.Instantiate(hh.breakObject, hh.transform.position, hh.transform.rotation);
                         hh.ForceDropHands();
                         UnityEngine.Object.Destroy(hh.gameObject);
                     }

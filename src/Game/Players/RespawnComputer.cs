@@ -155,7 +155,7 @@ namespace ClimbTogether.Game.Players
             else if (dead.Count == 0) sb.Append("No dead teammates.");
             else
             {
-                int cost = Cost, pool = CL_GameManager.runRoaches;
+                int cost = Economy.CoopPerks.SurvivorsGuilt.LocalRespawnCost(Cost), pool = CL_GameManager.runRoaches;
                 sb.Append("Dead: ").Append(string.Join(", ", dead.Select(DisplayName))).Append("\n\n");
                 sb.Append(dead.Count > 1 ? "Respawn them next to you?\n" : $"Respawn <b>{DisplayName(dead[0])}</b> next to you?\n");
                 sb.Append(RespawnButtonMath.CostLine(dead.Count, pool, cost).Replace("\nNot enough roaches", "\n<color=red>Not enough roaches</color>"));
@@ -236,7 +236,8 @@ namespace ClimbTogether.Game.Players
                 bool busy = _busy.TryGetValue(peer.Id, out float since) && Time.unscaledTime - since < BusySeconds;
                 dead.Add(new RespawnButtonMath.DeadMate(peer.Id, DeathFlow.HostDeadSeconds(peer.Id), busy));
             }
-            int cost = Cost, pool = CL_GameManager.runRoaches;
+            int cost = Economy.CoopPerks.SurvivorsGuilt.HostRespawnCost(sender, Cost), pool = CL_GameManager.runRoaches;
+            if (cost != Cost) CtLog.Info($"[Respawn] {NameOf(sender)} is the last one alive with Survivor's Guilt: respawns cost {cost} instead of {Cost}");
             byte only = m.Target;
             var plan = RespawnButtonMath.PlanPress(Enabled, DeathFlow.GameOverRan, alive, dist, MaxDistance, terminal, dead, pool, cost, only);
             string who = NameOf(sender);

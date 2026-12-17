@@ -44,7 +44,7 @@ namespace ClimbTogether.Game.Players
             DeathFlow.TryTeamRevive = TeamRevive.HostTryRevive;
         }
 
-        public override void Update() { TeamRevive.Tick(); CoopSaves.Tick(); }
+        public override void Update() { TeamRevive.Tick(); TeamRevive.RebindContinued(); CoopSaves.Tick(); }
         public override void OnSessionStarted() => TeamRevive.Reset();
         public override void OnSceneLoaded(string sceneName)
         {
@@ -65,8 +65,34 @@ namespace ClimbTogether.Game.Players
         public static string Last = "-";
 
         private static bool _wipeOnRespawn;
+        private static bool _unbound;
+        private static float _nextRebind;
 
-        internal static void Reset() { Lives.Entries.Clear(); _run = uint.MaxValue; _wipeOnRespawn = false; DiskReload.Reset(); }
+        internal static int DisplayedLives => Net.IsHost && PendingLives != null ? PendingLives.Total : Lives.Total;
+
+        internal static void RebindContinued()
+        {
+            if (!_unbound || !Net.IsHost || Time.unscaledTime < _nextRebind) return;
+            _nextRebind = Time.unscaledTime + 1f;
+            bool left = false, changed = false;
+            foreach (var e in Lives.Entries)
+            {
+                if (e.Level != 0) continue;
+                if (string.IsNullOrEmpty(e.LevelName)) continue;
+                ushort found = 0;
+                foreach (var kv in LevelSpace.Levels)
+                    if (kv.Value != null && StaticIds.IsIndexed(kv.Key) && Rejoin.LevelName(kv.Key) == e.LevelName) { found = kv.Key; break; }
+                if (found == 0) { left = true; continue; }
+                e.Level = found;
+                changed = true;
+                CtLog.Info($"[Saves] continued run: disk save '{e.Computer}' is in level {found} {e.LevelName} again");
+                DiskReload.Capture(e.Computer, found, new Vector3(e.X, e.Y, e.Z), 0f, e.GooRelative, Net.LocalPeer);
+            }
+            _unbound = left;
+            if (changed) SendLives(Target.Others);
+        }
+
+        internal static void Reset() { Lives.Entries.Clear(); _run = uint.MaxValue; _wipeOnRespawn = false; _unbound = false; DiskReload.Reset(); }
 
         internal static void Tick()
         {
@@ -77,6 +103,8 @@ namespace ClimbTogether.Game.Players
             if (PendingLives != null)
             {
                 foreach (var e in PendingLives.Entries) { e.Level = 0; Lives.Entries.Add(e); }
+                _unbound = Lives.Entries.Count > 0;
+                _nextRebind = 0f;
                 PendingLives = null; CtLog.Info($"[Saves] continued run: team disk lives {Lives.Total}");
             }
             SendLives(Target.Others);
@@ -133,6 +161,7 @@ namespace ClimbTogether.Game.Players
         internal static bool HostTryRevive()
         {
             var e = Lives.Consume();
+            CoopSaves.SyncVanillaDiskLives();
             if (e == null) return false;
             Revives++;
             if (DiskReload.TryBegin(e.Computer))
@@ -204,10 +233,33 @@ namespace ClimbTogether.Game.Players
                 bool hammer = false;
                 var lost = bonds ? CL_AssetManager.GetItemObjectPrefab("Item_Floppy_Lost")?.GetComponent<Item_Object>() : null;
                 if (bonds && lost == null) CtLog.Warn("[Saves] Anomalous Bonds: no Item_Floppy_Lost asset");
-                int converted = 0;
+                int converted = 0, pouched = 0;
+                var entangled = Game.Economy.CoopPerks.PerkModule_EntangledPouch.Local;
+                foreach (var pouch in inv.GetAllPouches())
+                {
+                    if (pouch?.pouchItems == null) continue;
+                    foreach (var it in new List<Item>(pouch.pouchItems))
+                    {
+                        if (it == null || it.hasBeenDestroyed) continue;
+                        if (bonds || it.HasTag("savewithdisk")) hammer |= it.HasTag("hammer");
+                        if (bonds && (lost == null || !it.HasTag("disk") || it.prefabName == lost.name)) continue;
+                        if (!bonds && it.HasTag("savewithdisk")) continue;
+                        pouch.RemoveItemFromPouch(it);
+                        it.Destroy();
+                        pouched++;
+                        if (bonds)
+                        {
+                            var clone = lost.itemData.GetClone();
+                            inv.AddItemToInventoryScreen(new Vector3(0f, 0f, 1f), clone, true, true, false);
+                            converted++;
+                        }
+                    }
+                }
+                if (pouched > 0) CtLog.Info($"[Saves] disk revive: {pouched} item(s) in pockets and pouches {(bonds ? "turned into lost floppies" : "wiped")}");
                 foreach (var it in new List<Item>(inv.bagItems))
                 {
                     if (it == null) continue;
+                    if (entangled != null && entangled.IsMirror(it)) continue;
                     if (bonds || it.HasTag("savewithdisk")) hammer |= it.HasTag("hammer");
                     if (bonds)
                     {
@@ -254,6 +306,15 @@ namespace ClimbTogether.Game.Players
             }
             catch (Exception e) { CtLog.Debug("[Saves] save computer lookup: " + e.Message); }
             TeamRevive.LocalDiskSave(id, capacity, pos);
+        }
+    }
+
+    [HarmonyPatch(typeof(CL_SaveManager), nameof(CL_SaveManager.GetNumberOfDiskLives))]
+    internal static class Patch_CL_SaveManager_GetNumberOfDiskLives
+    {
+        private static void Postfix(ref int __result)
+        {
+            if (Net.Active) __result = TeamRevive.DisplayedLives;
         }
     }
 }

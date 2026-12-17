@@ -46,6 +46,7 @@ namespace ClimbTogether.Game.World
             if (Spectator.IsOutOfPlay(p)) { Notices.Toast("Can't save while you are dead"); return "refused: the host is dead"; }
             if (CL_SaveManager.instance == null) return "no CL_SaveManager";
             Rejoin.ReportNow();
+            SyncVanillaDiskLives();
             CL_SaveManager.SessionSave ss;
             Writing = true;
             try { ss = CL_SaveManager.instance.SaveSession(false, false); }
@@ -170,6 +171,57 @@ namespace ClimbTogether.Game.World
             _staged = null;
         }
 
+
+        private static readonly AccessTools.FieldRef<CL_SaveManager, CL_SaveManager.SessionSave> LastSession =
+            AccessTools.FieldRefAccess<CL_SaveManager, CL_SaveManager.SessionSave>("lastSessionSave");
+
+        internal static void SyncVanillaDiskLives()
+        {
+            if (!Net.IsHost) return;
+            var states = CL_SaveManager.saveStates;
+            if (states == null) return;
+            int changed = 0;
+            for (int i = states.Count - 1; i >= 0; i--)
+            {
+                var s = states[i];
+                if (s == null || s.type != CL_SaveManager.SaveState.SaveType.disk) continue;
+                int left = 0;
+                foreach (var e in TeamRevive.Lives.Entries) if (e.Computer == s.id) left += Math.Max(0, e.Amount);
+                if (left == s.amount) continue;
+                changed++;
+                if (left <= 0) states.RemoveAt(i); else s.amount = left;
+            }
+            if (changed > 0) CtLog.Info($"[Saves] vanilla disk saves matched to the team lives ({changed} changed, {TeamRevive.Lives.Total} left)");
+        }
+
+        internal static void WriteLastSession(bool removePosition)
+        {
+            if (!Net.IsHost || ContinueLoading || CL_SaveManager.instance == null) return;
+            var last = LastSession(CL_SaveManager.instance);
+            if (last == null) return;
+            var data = Load(CurrentModeName(), CL_GameManager.IsHardmode());
+            if (data == null) return;
+            SyncVanillaDiskLives();
+            int removed = 0;
+            if (removePosition && last.saveStates != null)
+                removed = last.saveStates.RemoveAll(s => s != null && s.type == CL_SaveManager.SaveState.SaveType.standard);
+            data.SessionJson = JsonUtility.ToJson(last);
+            data.Disks.Entries.Clear();
+            foreach (var e in TeamRevive.Lives.Entries) data.Disks.Entries.Add(e);
+            string path = PathFor(data.ModeName, data.Hardmode);
+            try
+            {
+                var bytes = data.ToBytes();
+                string tmp = path + ".tmp";
+                File.WriteAllBytes(tmp, bytes);
+                File.Copy(path, path + ".bak", true);
+                File.Delete(path);
+                File.Move(tmp, path);
+                Saves++;
+                CtLog.Info($"[Saves] co-op save updated ({(removePosition ? "left the run: position save used up" : "disk save")}): {removed} position save(s) removed, {last.saveStates?.Count ?? 0} save states, disk lives {data.Disks.Total}");
+            }
+            catch (Exception e) { CtLog.Warn("[Saves] updating the co-op save: " + e.Message); }
+        }
 
         internal static void OnVanillaDelete(string gamemode, bool hardmode)
         {

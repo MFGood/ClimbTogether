@@ -22,6 +22,7 @@ namespace ClimbTogether.UI.Lobby
 
         private static Rule Compute(Trinket t)
         {
+            if (t.name == Game.Economy.CoopPerks.CoopPerkIds.EntangledPouchTrinket) return new Rule { Reason = "per player: each carrier gets a pouch shared with the other carriers" };
             if (!t.isBinding) return new Rule { Reason = "trinket: own items/perks" };
             var why = new List<string>();
             if (t.perksToGrant != null)

@@ -19,9 +19,12 @@ namespace ClimbTogether.Game.World
         public int RunRoaches;
         public List<string> LockerItems = new List<string>();
         public List<string> Progression = new List<string>();
+        public List<string> FacilityUpgrades = new List<string>();
+        public List<string> StatUnlocks = new List<string>();
+        public int Experience;
         public List<(string name, bool state, string data)> PresessionFlags = new List<(string, bool, string)>();
 
-        [NonSerialized] private HashSet<string> _settingSet, _progressionSet;
+        [NonSerialized] private HashSet<string> _settingSet, _progressionSet, _facilitySet, _statSet;
 
         public bool HasSetting(string id)
         {
@@ -38,6 +41,24 @@ namespace ClimbTogether.Game.World
             return unlock != null && _progressionSet.Contains(unlock);
         }
 
+        public bool HasFacilityUpgrade(string facility, string upgrade)
+        {
+            if (_facilitySet == null) _facilitySet = new HashSet<string>(FacilityUpgrades);
+            return _facilitySet.Contains(HostProgression.FacilityKey(facility, upgrade));
+        }
+
+        public bool HasStatUnlock(string key)
+        {
+            if (_statSet == null) _statSet = new HashSet<string>(StatUnlocks);
+            return key != null && _statSet.Contains(key);
+        }
+
+        internal void SetFacilityUpgrades(List<string> upgrades)
+        {
+            FacilityUpgrades = upgrades ?? new List<string>();
+            _facilitySet = null;
+        }
+
 
         public void Write(BitWriter w)
         {
@@ -52,6 +73,9 @@ namespace ClimbTogether.Game.World
             w.WriteVarInt(RunRoaches);
             WriteStrings(w, LockerItems);
             WriteStrings(w, Progression);
+            WriteStrings(w, FacilityUpgrades);
+            WriteStrings(w, StatUnlocks);
+            w.WriteVarInt(Experience);
             int n = Math.Min(PresessionFlags.Count, 256);
             w.WriteVarUInt((uint)n);
             for (int i = 0; i < n; i++)
@@ -78,20 +102,23 @@ namespace ClimbTogether.Game.World
             c.RunRoaches = r.ReadVarInt();
             c.LockerItems = ReadStrings(r);
             c.Progression = ReadStrings(r);
+            c.FacilityUpgrades = ReadStrings(r);
+            c.StatUnlocks = ReadStrings(r);
+            c.Experience = r.ReadVarInt();
             uint n = r.ReadVarUInt();
             if (n > 256) { r.MarkOverflow(); n = 0; }
             for (uint i = 0; i < n && !r.Overflow; i++) c.PresessionFlags.Add((r.ReadString(128), r.ReadBool(), r.ReadString(512)));
             return c;
         }
 
-        private static void WriteStrings(BitWriter w, List<string> list)
+        internal static void WriteStrings(BitWriter w, List<string> list)
         {
             int n = list == null ? 0 : Math.Min(list.Count, 1024);
             w.WriteVarUInt((uint)n);
             for (int i = 0; i < n; i++) w.WriteString(list[i] ?? "", 128);
         }
 
-        private static List<string> ReadStrings(BitReader r)
+        internal static List<string> ReadStrings(BitReader r)
         {
             uint n = r.ReadVarUInt();
             var list = new List<string>();
@@ -132,6 +159,7 @@ namespace ClimbTogether.Game.World
                     var gmd = save.GetGameMode(GamemodeName);
                     if (gmd != null && gmd.activeSettings != null) ActiveSettings.AddRange(gmd.activeSettings);
                 }
+                Economy.CoopPerks.CoopPerkConfig.StampSettings(ActiveSettings);
                 var settings = SettingsManager.settings;
                 if (settings != null)
                 {
@@ -142,6 +170,9 @@ namespace ClimbTogether.Game.World
                 Difficulty = CL_GameManager.currentDifficulty;
                 RunRoaches = CL_GameManager.runRoaches;
                 CaptureProgression(Progression);
+                HostProgression.CaptureFacilities(FacilityUpgrades);
+                HostProgression.CaptureStatUnlocks(StatUnlocks);
+                Experience = CL_ProgressionManager.playerExperience;
             }
             catch (Exception e) { CtLog.Error("[World] SessionConfig capture (post)", e); }
         }
@@ -161,7 +192,7 @@ namespace ClimbTogether.Game.World
         }
 
         public override string ToString() =>
-            $"run {RunId} seed {Seed} mode {GamemodeName}({GamemodeAsset}) args[{Args.Count}] settings[{string.Join(",", ActiveSettings)}] hm={Hardmode} ik={IronKnuckle} comp={Competitive} unlockAll={UnlockAll} diff={Difficulty} prog={Progression.Count}";
+            $"run {RunId} seed {Seed} mode {GamemodeName}({GamemodeAsset}) args[{Args.Count}] settings[{string.Join(",", ActiveSettings)}] hm={Hardmode} ik={IronKnuckle} comp={Competitive} unlockAll={UnlockAll} diff={Difficulty} prog={Progression.Count} facility={FacilityUpgrades.Count} statUnlocks={StatUnlocks.Count} xp={Experience}";
     }
 
 

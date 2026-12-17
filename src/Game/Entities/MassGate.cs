@@ -221,9 +221,9 @@ namespace ClimbTogether.Game.Entities
                     case MassCmd.SetIncrease: f.SetSpeedIncreaseMultiplier(Mathf.Clamp(v, 0f, 100f)); break;
                     case MassCmd.AdjustSpeed: f.AdjustSpeed(Mathf.Clamp(v, -100f, 100f)); break;
                     case MassCmd.Raise: f.RaiseOverTime(Mathf.Clamp(v, -1000f, 1000f)); break;
-                    case MassCmd.SetHeight: f.SetHeight(BelowPlayers(cmd, v + LevelSpace.WorldOffset().y)); break;
+                    case MassCmd.SetHeight: f.SetHeight(v + LevelSpace.WorldOffset().y); break;
                     case MassCmd.MoveToHeight:
-                        if (MoveSeq?.Invoke(f, new object[] { BelowPlayers(cmd, v + LevelSpace.WorldOffset().y) }) is IEnumerator it) f.StartCoroutine(it);
+                        if (MoveSeq?.Invoke(f, new object[] { v + LevelSpace.WorldOffset().y }) is IEnumerator it) f.StartCoroutine(it);
                         break;
                     case MassCmd.ResetAffectors: f.StopAllCoroutines(); break;
                 }
@@ -235,26 +235,22 @@ namespace ClimbTogether.Game.Entities
         {
             if (cmd != MassCmd.SetHeight && cmd != MassCmd.MoveToHeight) return false;
             float worldY = v + LevelSpace.WorldOffset().y;
-            return worldY > f.transform.position.y && worldY <= chased.Position.y - PlayerClearance;
+            return worldY > f.transform.position.y && worldY <= chased.Position.y - RaiseMargin;
         }
 
-        public const float PlayerClearance = 3f;
-        public static int HeightClamps;
-
-        private static float BelowPlayers(MassCmd cmd, float worldY)
-        {
-            var lowest = MassRun.LowestPresent();
-            if (lowest == null) return worldY;
-            float cap = lowest.Position.y - PlayerClearance;
-            if (worldY <= cap) return worldY;
-            HeightClamps++;
-            CtLog.Info($"[Entities] mass {cmd} to y {worldY:0.0} would swallow {lowest} (y {lowest.Position.y:0.0}): lowered to {cap:0.0}");
-            return cap;
-        }
+        public const float RaiseMargin = 3f;
 
         internal static void OnChasedChanged(NetPlayer chased) => Enforce(DEN_DeathFloor.instance, chased, null);
 
-        public static string Describe() => $"gate session {AppliedSession} local {AppliedLocal} recorded {Recorded} ignored {Ignored} proxyIgnored {ProxyIgnored} clientDropped {ClientDropped} heightClamps {HeightClamps} peers {_loc.Count} {MassScopes.Describe()}";
+        internal static void AfterSaveLoad(DEN_DeathFloor f, DEN_DeathFloor.SaveData data)
+        {
+            if (!Net.IsHost || f == null || data == null) return;
+            CtLog.Info($"[Entities] mass restored from the save: active={data.active} speedMult={data.speedMult:0.##}; the gate takes it as the session state");
+            Issue(Net.LocalPeer, MassCmd.SetSpeedMult, data.speedMult, true);
+            Issue(Net.LocalPeer, MassCmd.SetActive, data.active ? 1f : 0f, true);
+        }
+
+        public static string Describe() => $"gate session {AppliedSession} local {AppliedLocal} recorded {Recorded} ignored {Ignored} proxyIgnored {ProxyIgnored} clientDropped {ClientDropped} peers {_loc.Count} {MassScopes.Describe()}";
 
         public static string DescribeState()
         {
@@ -359,6 +355,13 @@ namespace ClimbTogether.Game.Entities
             return true;
         }
 
+
+        [HarmonyPatch(typeof(DEN_DeathFloor), nameof(DEN_DeathFloor.LoadDataFromSave))]
+        [HarmonyPostfix]
+        private static void LoadFromSavePostfix(DEN_DeathFloor __instance, DEN_DeathFloor.SaveData gooData)
+        {
+            try { MassGate.AfterSaveLoad(__instance, gooData); } catch (Exception e) { CtLog.Warn("[Entities] mass save load: " + e.Message); }
+        }
 
         [HarmonyPatch(typeof(UT_GooTakeover), "Update")]
         [HarmonyPrefix]
