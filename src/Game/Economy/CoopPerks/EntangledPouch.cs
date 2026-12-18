@@ -519,7 +519,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private const float BackRadius = 1.68f;
         private const float SizePerBag = 0.22f;
         private const float RimGap = 3f;
-        private const float SizeBoost = 1.5f;
+        private const float SizeBoost = 3f;
         internal const float KeepInside = 0.8f;
         private const float PocketGap = 14f;
 

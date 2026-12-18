@@ -156,8 +156,8 @@ namespace ClimbTogether.Game.World
                     Hardmode = save.IsSettingActive(GamemodeName, "hardmode");
                     IronKnuckle = save.IsSettingActive(GamemodeName, "ironknuckle");
                     Competitive = save.IsSettingActive(GamemodeName, "competitive");
-                    var gmd = save.GetGameMode(GamemodeName);
-                    if (gmd != null && gmd.activeSettings != null) ActiveSettings.AddRange(gmd.activeSettings);
+                    var ids = save.GetActiveSettingsAsStringList(GamemodeName);
+                    if (ids != null) ActiveSettings.AddRange(ids);
                 }
                 Economy.CoopPerks.CoopPerkConfig.StampSettings(ActiveSettings);
                 var settings = SettingsManager.settings;
@@ -209,13 +209,25 @@ namespace ClimbTogether.Game.World
         }
     }
 
-    [HarmonyPatch(typeof(M_Gamemode), nameof(M_Gamemode.HasActiveSetting))]
+    [HarmonyPatch(typeof(M_Gamemode), nameof(M_Gamemode.HasActiveSetting), new[] { typeof(string) })]
     internal static class Patch_M_Gamemode_HasActiveSetting
     {
         private static bool Prefix(M_Gamemode __instance, string id, ref bool __result)
         {
             if (!ConfigOverride.Applies(__instance, out var cfg)) return true;
             __result = cfg.HasSetting(id);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(M_Gamemode), nameof(M_Gamemode.HasActiveSetting), new[] { typeof(string), typeof(GamemodeSetting.GamemodeSettingSaveData) }, new[] { ArgumentType.Normal, ArgumentType.Out })]
+    internal static class Patch_M_Gamemode_HasActiveSettingWithData
+    {
+        private static bool Prefix(M_Gamemode __instance, string id, ref GamemodeSetting.GamemodeSettingSaveData settingSave, ref bool __result)
+        {
+            if (!ConfigOverride.Applies(__instance, out var cfg)) return true;
+            __result = id != "seeded" && cfg.HasSetting(id);
+            settingSave = new GamemodeSetting.GamemodeSettingSaveData { id = id, state = __result, data = new List<string>() };
             return false;
         }
     }

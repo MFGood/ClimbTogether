@@ -12,7 +12,7 @@ namespace ClimbTogether.UI
     internal static class PlayerHud
     {
         private static RectTransform _plates, _death, _pause;
-        private sealed class PlateText { public string Name, A, B, Extra; }
+        private sealed class PlateText { public string Name, A, B; }
 
         private static readonly List<TMP_Text> _names = new List<TMP_Text>();
         private static readonly List<PlateText> _plateText = new List<PlateText>();
@@ -104,12 +104,11 @@ namespace ClimbTogether.UI
                     var label = _names[used++];
                     Hud.Show(label, true);
                     string a = rp.Held[0].Prefab, b = rp.Held[1].Prefab;
-                    string extra = Game.Economy.CoopPerks.SpookyAction.PlateExtra(rp.Peer);
-                    if (!ReferenceEquals(cache.Name, rp.Name) || !ReferenceEquals(cache.A, a) || !ReferenceEquals(cache.B, b) || cache.Extra != extra)
+                    if (!ReferenceEquals(cache.Name, rp.Name) || !ReferenceEquals(cache.A, a) || !ReferenceEquals(cache.B, b))
                     {
-                        cache.Name = rp.Name; cache.A = a; cache.B = b; cache.Extra = extra;
+                        cache.Name = rp.Name; cache.A = a; cache.B = b;
                         string items = HeldItems.Label(rp);
-                        string s = (extra != null ? "<size=75%>" + Hud.NoParse(extra) + "</size>\n" : "") + Hud.NoParse(rp.Name) + (items.Length > 0 ? "\n<size=65%><color=#DDDDDD>" + Hud.NoParse(items) + "</color></size>" : "");
+                        string s = Hud.NoParse(rp.Name) + (items.Length > 0 ? "\n<size=65%><color=#DDDDDD>" + Hud.NoParse(items) + "</color></size>" : "");
                         GameUi.Set(label, s);
                     }
                     var col = PeerPalette.Of(rp.Peer);

@@ -321,7 +321,7 @@ namespace ClimbTogether.Game.Interact
         internal static bool AnnounceRuntime(GameObject go, byte authority)
         {
             if (!Net.Active || go == null) return false;
-            if (go.GetComponent<Item_Object>() == null && go.GetComponent<AIGameEntity>() != null) return false;
+            if ((go.GetComponent<Item_Object>() == null || Game.Entities.HopperThief.IsLiveThief(go)) && go.GetComponent<AIGameEntity>() != null) return false;
             if (ArtifactAltar.IsLocalOnly(go)) return true;
             var nb = EnsureBody(go);
             if (nb.IsRegistered) return true;
@@ -473,7 +473,7 @@ namespace ClimbTogether.Game.Interact
             {
                 var (go, frame, time, supp) = _adopt[i];
                 if (go == null) { _adopt.RemoveAt(i); continue; }
-                if (go.GetComponent<Item_Object>() == null && go.GetComponent<AIGameEntity>() != null) { _adopt.RemoveAt(i); continue; }
+                if ((go.GetComponent<Item_Object>() == null || Game.Entities.HopperThief.IsLiveThief(go)) && go.GetComponent<AIGameEntity>() != null) { _adopt.RemoveAt(i); continue; }
                 if (Time.frameCount <= frame) continue;
                 if (ArtifactAltar.IsLocalOnly(go)) { _adopt.RemoveAt(i); continue; }
                 if (go.GetComponent<NetAnchor>() != null) { _adopt.RemoveAt(i); continue; }

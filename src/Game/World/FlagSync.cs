@@ -39,6 +39,8 @@ namespace ClimbTogether.Game.World
             }
         }
 
+        internal static bool IsLocalOnly(string name) => Economy.SharedPerkEffects.IsPersonalFlag(name) || Interact.RecoveryLocker.IsPoolFlag(name);
+
         internal static bool IsUnlockFlag(string name) => name != null && name.StartsWith("unlock_", StringComparison.Ordinal);
 
         private static bool Valid(string name, string data) => !string.IsNullOrEmpty(name) && name.Length <= MaxName && (data == null || data.Length <= MaxData);
@@ -52,7 +54,7 @@ namespace ClimbTogether.Game.World
 
         private static void OnFlagRequest(FlagRequestMsg m, MessageContext ctx)
         {
-            if (!Net.IsHost || !Valid(m.Name, m.Data) || CL_GameManager.gMan == null || IsUnlockFlag(m.Name) || Economy.SharedPerkEffects.IsPersonalFlag(m.Name)) return;
+            if (!Net.IsHost || !Valid(m.Name, m.Data) || CL_GameManager.gMan == null || IsUnlockFlag(m.Name) || IsLocalOnly(m.Name)) return;
             Requested++;
             using (Net.Suppress()) CL_GameManager.SetGameFlag(m.Name, m.State, m.Data ?? "", save: false, presession: m.Presession);
             HostBroadcast(m.Name, m.State, m.Data, m.Presession);
@@ -107,7 +109,7 @@ namespace ClimbTogether.Game.World
             int n = flags == null ? 0 : Math.Min(flags.Count, 4096);
             var valid = new List<CL_GameManager.SessionFlag>(n);
             for (int i = 0; i < n; i++)
-                if (flags[i] != null && Valid(flags[i].name, flags[i].data) && !Economy.SharedPerkEffects.IsPersonalFlag(flags[i].name)) valid.Add(flags[i]);
+                if (flags[i] != null && Valid(flags[i].name, flags[i].data) && !IsLocalOnly(flags[i].name)) valid.Add(flags[i]);
             w.WriteVarUInt((uint)valid.Count);
             foreach (var f in valid) { w.WriteString(f.name, MaxName); w.WriteBool(f.state); w.WriteString(f.data ?? "", MaxData); }
         }
@@ -131,15 +133,15 @@ namespace ClimbTogether.Game.World
     [HarmonyPatch(typeof(CL_GameManager), nameof(CL_GameManager.SetGameFlag))]
     internal static class Patch_CL_GameManager_SetGameFlag
     {
-        private static bool Prefix(string name, bool state, string data, ref bool save, bool presession)
+        private static bool Prefix(string name, bool state, string data, ref bool save, bool presession, ref CL_GameManager.SessionFlag __result)
         {
             if (!Net.Active || CL_GameManager.gMan == null) return true;
             if (Net.Suppressed) { save = false; return true; }
             if (Net.IsClient)
             {
                 save = false;
-                if (FlagSync.IsUnlockFlag(name) && RunLifecycle.ClientFollowing) { HostProgression.UnlockFlagsKept++; return false; }
-                if (Economy.SharedPerkEffects.IsPersonalFlag(name)) return true;
+                if (FlagSync.IsUnlockFlag(name) && RunLifecycle.ClientFollowing) { HostProgression.UnlockFlagsKept++; __result = CL_GameManager.GetGameFlag(name); return false; }
+                if (FlagSync.IsLocalOnly(name)) return true;
                 if (!string.IsNullOrEmpty(name))
                     Net.Send(new FlagRequestMsg { Name = name, State = state, Data = data ?? "", Presession = presession }, Target.Host);
             }
@@ -148,7 +150,7 @@ namespace ClimbTogether.Game.World
 
         private static void Postfix(string name, bool state, string data, bool presession)
         {
-            if (Net.IsHost && !Net.Suppressed && !string.IsNullOrEmpty(name) && !Economy.SharedPerkEffects.IsPersonalFlag(name)) FlagSync.HostBroadcast(name, state, data, presession);
+            if (Net.IsHost && !Net.Suppressed && !string.IsNullOrEmpty(name) && !FlagSync.IsLocalOnly(name)) FlagSync.HostBroadcast(name, state, data, presession);
         }
     }
 

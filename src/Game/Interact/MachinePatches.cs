@@ -30,12 +30,6 @@ namespace ClimbTogether.Game.Interact
         }
     }
 
-    [HarmonyPatch(typeof(ENV_VendingMachine), "GenerateOptions")]
-    internal static class Patch_ENV_VendingMachine_GenerateOptions
-    {
-        private static void Prefix(ENV_VendingMachine __instance) => Devices.BeforeGenerate(__instance);
-    }
-
     [HarmonyPatch(typeof(ENV_VendingMachine), nameof(ENV_VendingMachine.Damage))]
     internal static class Patch_ENV_VendingMachine_Damage
     {

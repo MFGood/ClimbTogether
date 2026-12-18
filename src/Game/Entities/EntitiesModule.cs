@@ -28,6 +28,7 @@ namespace ClimbTogether.Game.Entities
             Net.On<MassCommandMsg>(MassGate.OnCommand);
             MassLevels.Init();
             Net.On<TickAttachMsg>(OnTickAttach);
+            HopperThief.Init();
             Net.On<GripHitMsg>(GripForward.OnMessage);
             Net.On<EggSackMsg>(EggSacks.OnMessage);
             Net.On<TongueHitMsg>(BarnacleSync.OnTongueHitMsg);
@@ -43,6 +44,7 @@ namespace ClimbTogether.Game.Entities
             RoachSync.Init();
             MotherSync.Init();
             RatKingSync.Init();
+            PseudopodSync.Init();
             RoachCounter.Init();
 
             NetSpawner.RegisterKind(SpawnKinds.Entity, EntitySpawns.Factory);
@@ -57,6 +59,7 @@ namespace ClimbTogether.Game.Entities
         public override void Update()
         {
             AIPlayer.Tick(Time.deltaTime);
+            HopperThief.Tick();
             HookEntityStart();
             MassNet.Ensure();
             if (Net.IsHost) MassControl.HostUpdate();
@@ -120,6 +123,7 @@ namespace ClimbTogether.Game.Entities
             EncounterZones.Clear();
             ProxyContact.Clear();
             EntityPickups.Clear();
+            HopperThief.Clear();
             MassRun.Reset();
         }
 
@@ -217,7 +221,7 @@ namespace ClimbTogether.Game.Entities
             sb.Append(" | turret carry sent ").Append(EntityNet.CarrySent).Append(" applied ").Append(EntityNet.CarryApplied)
               .Append(" rejected ").Append(EntityNet.CarryRejected);
             sb.Append(" | ").Append(VentBrain.Describe());
-            sb.Append(" | ").Append(RideAuthority.Describe()).Append(" | ").Append(EntityPickups.Describe());
+            sb.Append(" | ").Append(RideAuthority.Describe()).Append(" | ").Append(EntityPickups.Describe()).Append(" | ").Append(HopperThief.Describe());
             sb.Append(" | retargets ").Append(Targeting.Retargets);
             int redirected = 0, kept = 0;
             lock (AIPlayerRewriter.Stats) foreach (var s in AIPlayerRewriter.Stats) { redirected += s.Redirected; kept += s.Kept; }

@@ -31,6 +31,11 @@ namespace ClimbTogether.Game.Entities
             var net = EntityNet.Of(__instance);
             if (net != null ? !net.HasAuthority : !Net.IsHost) return;
             try { Retarget(__instance); } catch (Exception e) { CtLog.Debug("[Entities] one-shot retarget: " + e.Message); }
+            if (__instance.target == null && ENT_Player.GetPlayer() != null)
+            {
+                __instance.SetTarget(ENT_Player.GetPlayer().transform);
+                CtLog.Debug($"[Entities] {__instance.name} lost its target (gone); falling back to the local player");
+            }
         }
 
         internal static void Retarget(AIGameEntity ai)
@@ -56,7 +61,7 @@ namespace ClimbTogether.Game.Entities
             FieldInfo f;
             lock (_trackQueues)
             {
-                if (!_trackQueues.TryGetValue(t, out f)) { f = AccessTools.Field(t, "playerTrackPositions"); _trackQueues[t] = f; }
+                if (!_trackQueues.TryGetValue(t, out f)) { f = t.GetField("playerTrackPositions", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic); _trackQueues[t] = f; }
             }
             var q = f?.GetValue(ai);
             q?.GetType().GetMethod("Clear", Type.EmptyTypes)?.Invoke(q, null);

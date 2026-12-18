@@ -223,6 +223,7 @@ namespace ClimbTogether.Game.Players
         {
             var inv = Inventory.instance;
             if (inv == null) return;
+            Interact.RecoveryLocker.RecordBeforeWipe(p, p.HasPerk("Perk_AnomalousBonds"));
             string before = Rejoin.Summarize(p);
             try
             {

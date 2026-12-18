@@ -33,6 +33,7 @@ namespace ClimbTogether.Game.Interact
             Breakables.Init();
             GlassHits.Init();
             ZoneRelay.Init();
+            RecoveryLocker.Init();
             StaticIds.LevelIndexed += OnLevelIndexed;
             StaticIds.LevelForgotten += OnLevelForgotten;
         }
@@ -89,6 +90,7 @@ namespace ClimbTogether.Game.Interact
             Doors.TickHost();
             Hatches.TickClient();
             Lifts.TickHost();
+            RecoveryLocker.Tick();
         }
 
         public override void OnSessionStarted() => ResetAll();
@@ -138,7 +140,7 @@ namespace ClimbTogether.Game.Interact
             Items.Reset(); Clickables.Reset(); InteractReplay.Reset(); Devices.Reset(); Vehicles.Reset(); Ledger.Reset();
             WorldStates.Reset(); Ropes.Reset(); Traps.Reset(); WorldDevices.Reset();
             Doors.Reset(); Bazaar.Reset(); Computers.Reset(); Hatches.Reset(); Lifts.Reset();
-            Breakables.Reset(); GlassHits.Reset(); ZoneRelay.Reset(); Artifacts.Reset();
+            Breakables.Reset(); GlassHits.Reset(); ZoneRelay.Reset(); Artifacts.Reset(); RecoveryLocker.Reset();
         }
     }
 

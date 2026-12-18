@@ -16,6 +16,8 @@ namespace ClimbTogether.Game.Interact
         private static readonly AccessTools.FieldRef<UT_ItemRecharger, int> RechargerUses = AccessTools.FieldRefAccess<UT_ItemRecharger, int>("currentUses");
         private static readonly MethodInfo DisableObject = AccessTools.Method(typeof(UT_ItemInteractor), "DisableObject");
 
+        private static readonly System.Collections.Generic.HashSet<int> _spent = new System.Collections.Generic.HashSet<int>();
+
         public static void Init() => Net.On<ItemInsertMsg>(OnMsg);
 
 
@@ -36,6 +38,7 @@ namespace ClimbTogether.Game.Interact
         internal static void Report(Component c, Kind kind)
         {
             if (!Net.Active || Net.Suppressed || c == null) return;
+            if (Net.IsHost) MarkSpent(c);
             if (!InteractScope.TryGetId(c, out var id) || !id.IsStatic) return;
             Sent++;
             Net.Send(new ItemInsertMsg { Id = id, Kind = kind }, Net.IsHost ? Target.Others : Target.Host);
@@ -53,7 +56,10 @@ namespace ClimbTogether.Game.Interact
             if (c == null) return;
             if (Net.IsHost)
             {
-                if (!InteractScope.InRange(ctx.Sender, c.transform.position, 20f) || !Usable(c)) { Denied++; CtLog.Info($"[Inserts] {m.Kind} use of '{c.name}' by #{ctx.Sender} refused"); return; }
+                bool near = InteractScope.InRange(ctx.Sender, c.transform.position, 20f);
+                bool usable = Usable(c);
+                if (!near || !usable) { Denied++; CtLog.Info($"[Inserts] {m.Kind} use of '{c.name}' by #{ctx.Sender} refused ({(near ? "" : "too far")}{(near || usable ? "" : ", ")}{(usable ? "" : "not usable")})"); return; }
+                MarkSpent(c);
             }
             Apply(c, m.Kind);
             if (Net.IsHost) Net.Send(m, Target.AllExcept(ctx.Sender));
@@ -64,11 +70,27 @@ namespace ClimbTogether.Game.Interact
         {
             switch (c)
             {
-                case UT_ItemInteractor ii: return ii.gameObject.activeInHierarchy;
+                case UT_ItemInteractor ii: return InteractorUsable(ii);
                 case UT_InsertableItem ins: return ins.active;
                 case UT_ItemRecharger rc: return rc.active && rc.CanRecharge();
             }
             return false;
+        }
+
+        private static bool InteractorUsable(UT_ItemInteractor ii)
+        {
+            if (ii.disableOnInteract && _spent.Contains(ii.GetInstanceID())) return false;
+            if (ii.onlyActivateOnHandInteractionStep)
+            {
+                var parent = ii.transform.parent;
+                return parent == null || parent.gameObject.activeInHierarchy;
+            }
+            return ii.gameObject.activeInHierarchy;
+        }
+
+        private static void MarkSpent(Component c)
+        {
+            if (c is UT_ItemInteractor ii && ii.disableOnInteract) _spent.Add(ii.GetInstanceID());
         }
 
         private static void Apply(Component c, Kind kind)

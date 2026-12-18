@@ -48,11 +48,11 @@ namespace ClimbTogether.Game.Economy
             Reseeded++;
         }
 
-        public static void LocalSetGameFlag(string name, bool state, string data, bool save, bool presession)
+        public static CL_GameManager.SessionFlag LocalSetGameFlag(string name, bool state, string data, bool save, bool presession)
         {
-            if (!Net.Active) { CL_GameManager.SetGameFlag(name, state, data, save, presession); return; }
+            if (!Net.Active) return CL_GameManager.SetGameFlag(name, state, data, save, presession);
             LocalFlags++;
-            using (Net.Suppress()) CL_GameManager.SetGameFlag(name, state, data, false, presession);
+            using (Net.Suppress()) return CL_GameManager.SetGameFlag(name, state, data, false, presession);
         }
 
         internal static bool KeepSelection(App_PerkPage page)

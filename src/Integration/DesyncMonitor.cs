@@ -58,7 +58,7 @@ namespace ClimbTogether.Integration
                 foreach (var f in flags)
                 {
                     if (f == null || string.IsNullOrEmpty(f.name)) continue;
-                    if (f.name.StartsWith("hasvisited-") || f.name.StartsWith("hasgeneratedthisrun-")) continue;
+                    if (f.name.StartsWith("hasvisited-") || f.name.StartsWith("hasgeneratedthisrun-") || Game.World.FlagSync.IsLocalOnly(f.name)) continue;
                     names.Add(f.name + "=" + f.state);
                 }
                 names.Sort(System.StringComparer.Ordinal);

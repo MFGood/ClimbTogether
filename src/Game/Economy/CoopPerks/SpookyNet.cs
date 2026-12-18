@@ -161,7 +161,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             Applied++;
             SpookyAction.PlayArrivalFx();
             SpookyAction.PlaySound(SpookyAction.Vanilla?.holdReleaseSound, me.transform.position);
-            Notices.Toast("Pulled by " + (PlayerRegistry.Get(m.Puller)?.Name ?? PlayerGrab.NameOf(m.Puller)));
+            CtLog.Info($"[CoopPerks] Spooky Action: pulled by {PlayerGrab.NameOf(m.Puller)} ({how})");
             return true;
         }
 

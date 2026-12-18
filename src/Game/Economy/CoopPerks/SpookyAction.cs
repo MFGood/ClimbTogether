@@ -24,7 +24,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private static PerkModule_HoldDrop_Teleport _vanilla;
         private static bool _vanillaSearched;
         private static float _fxTimer;
-        private static readonly Dictionary<byte, string> _plates = new Dictionary<byte, string>();
         internal static bool BlockVanilla;
         internal static readonly float[] DevHoldUntil = new float[2];
         internal static float DevCrouchUntil;
@@ -46,14 +45,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 CtLog.Warn("[CoopPerks] Spooky Action: no vanilla hold-drop teleport perk found; it works without its effects");
                 return null;
             }
-        }
-
-        public static string PlateExtra(byte peer) => _plates.TryGetValue(peer, out var s) ? s : null;
-
-        internal static void SetPlates(Dictionary<byte, string> plates)
-        {
-            _plates.Clear();
-            if (plates != null) foreach (var kv in plates) _plates[kv.Key] = kv.Value;
         }
 
         internal static void PlayArrivalFx() => _fxTimer = 1f;
@@ -83,7 +74,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         internal static void ResetGlobal()
         {
             SpookyOutline.HideAll();
-            _plates.Clear();
             BlockVanilla = false;
             _fxTimer = 0f;
         }
@@ -180,7 +170,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private bool _crosshairOn;
         private readonly List<SpookyTargets.Mate> _mates = new List<SpookyTargets.Mate>();
         private readonly HashSet<byte> _shown = new HashSet<byte>();
-        private readonly Dictionary<byte, string> _plates = new Dictionary<byte, string>();
         private float[] _pullTaken;
         private byte _pullTarget = NetConst.InvalidPeer;
         private float _pullSentAt;
@@ -219,6 +208,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                     break;
                 case State.Aiming:
                     if (holding != _hand) { End(); break; }
+                    _mode = ModeNow(p);
                     _held += Time.deltaTime;
                     SpookyTargets.Collect(p, _mates);
                     _candidate = SpookyTargets.Pick(p.cam != null ? p.cam : Camera.main, _mates);
@@ -231,6 +221,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                     break;
                 case State.Locked:
                     if (holding != _hand) { Release(p); break; }
+                    UpdateMode(p);
                     SpookyTargets.Collect(p, _mates);
                     if (!StillValid(p)) { Cancel(p, "target left range, died or changed level"); break; }
                     Draw(p);
@@ -284,10 +275,24 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             _hand = hand;
             _held = 0f;
             _candidate = _target = NetConst.InvalidPeer;
+            _mode = ModeNow(p);
+            ShowCrosshair();
+        }
+
+        private static SpookyAction.Mode ModeNow(ENT_Player p)
+        {
             bool crouch = false;
             try { crouch = Time.unscaledTime < SpookyAction.DevCrouchUntil || p.IsCrouching() || InputManager.GetButton("Crouch").Pressed; } catch { }
-            _mode = crouch ? SpookyAction.Mode.Pull : SpookyAction.Mode.Go;
-            ShowCrosshair();
+            return crouch ? SpookyAction.Mode.Pull : SpookyAction.Mode.Go;
+        }
+
+        private void UpdateMode(ENT_Player p)
+        {
+            var now = ModeNow(p);
+            if (now == _mode) return;
+            _mode = now;
+            SpookyAction.PlaySound(SpookyAction.Vanilla?.holdStartSound, p.transform.position, 0.5f);
+            CtLog.Info($"[CoopPerks] Spooky Action: switched to {(now == SpookyAction.Mode.Pull ? "pull" : "go")} before release");
         }
 
         private void Lock(ENT_Player p, byte target)
@@ -358,6 +363,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             bool ok = StillValid(p) && TargetMate(out mate);
             End();
             if (!ok) return;
+            CtLog.Info($"[CoopPerks] Spooky Action released on {PlayerGrab.NameOf(target)}: {(mode == SpookyAction.Mode.Pull ? "pull them here" : "go to them")}");
             if (mode == SpookyAction.Mode.Go) Go(p, hand, mate);
             else Pull(p, hand, target);
         }
@@ -434,7 +440,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                     if (_pullTaken[i] > 0f) p.hands[i].AddGripStrength(_pullTaken[i]);
             _pullTaken = null;
             SpookyAction.PlayFail(p);
-            if (!string.IsNullOrEmpty(text)) Notices.Toast(text, NoticeKind.Error);
+            if (!string.IsNullOrEmpty(text)) CtLog.Info($"[CoopPerks] Spooky Action pull failed: {text}");
         }
 
         private void ShowCrosshair()
@@ -461,7 +467,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private void Draw(ENT_Player p)
         {
             _shown.Clear();
-            _plates.Clear();
             byte focus = _state == State.Locked ? _target : _candidate;
             float pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 9f);
             foreach (var m in _mates)
@@ -476,11 +481,8 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 }
                 SpookyOutline.Show(m.Peer, m.Remote.Avatar, c);
                 _shown.Add(m.Peer);
-                string dist = Mathf.RoundToInt(m.Distance) + " m";
-                _plates[m.Peer] = m.Peer == focus && m.InRange ? (_mode == SpookyAction.Mode.Go ? "→ GO " : "← PULL ") + dist : dist;
             }
             SpookyOutline.HideExcept(_shown);
-            SpookyAction.SetPlates(_plates);
 
             if (_crosshairOn && _crosshair.crosshairImage != null)
                 _crosshair.crosshairImage.color = focus != NetConst.InvalidPeer ? PeerPalette.Of(focus) : new Color(1f, 1f, 1f, 0.35f);
@@ -514,7 +516,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private void ClearVisuals()
         {
             SpookyOutline.HideAll();
-            SpookyAction.SetPlates(null);
             HideCrosshair();
             StopMarker();
         }

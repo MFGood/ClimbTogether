@@ -95,7 +95,7 @@ namespace ClimbTogether.Game.Entities
                     break;
                 case EntityFamily.Tick: n = go.AddComponent<TickNet>(); break;
                 case EntityFamily.VentThing: n = go.AddComponent<VentNet>(); break;
-                default: n = go.AddComponent<WalkerNet>(); break;
+                default: n = e is DEN_Pseudopod ? go.AddComponent<PseudopodNet>() : (EntityNet)go.AddComponent<WalkerNet>(); break;
             }
             n.Bind(e, fam);
             return n;
