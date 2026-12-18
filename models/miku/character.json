@@ -1,0 +1,151 @@
+{
+    "format": 2,
+    "id": "miku",
+    "displayName": "Miku",
+    "author": "",
+    "bundle": "miku.ctbundle",
+    "prefab": "assets/characters/miku/miku.prefab",
+    "unityVersion": "6000.3.9f1",
+    "sha256": "c4203b9dd198d2dba40c5ee6c14222aaf7882357db0b32c8b753b1e58b0dc308",
+    "size": 369216,
+    "modelHeight": 71.91220092773438,
+    "stretchMode": "Elastic",
+    "maxElasticStretch": 16.0,
+    "scale": 0.949999988079071,
+    "arms": {
+        "left": {
+            "bones": [],
+            "elbow": "",
+            "stretchWeights": [],
+            "elbowHint": {
+                "x": 0.4000000059604645,
+                "y": -0.6000000238418579,
+                "z": -0.5
+            },
+            "targets": [
+                {
+                    "transform": "Target_GripL",
+                    "weight": "IK_GripL"
+                },
+                {
+                    "transform": "HoldPoint_L",
+                    "weight": "IK_HoldL"
+                },
+                {
+                    "transform": "ReloadPoint_L",
+                    "weight": "IK_ReloadL"
+                },
+                {
+                    "transform": "ReloadBack_L",
+                    "weight": "IK_ReloadBackL"
+                },
+                {
+                    "transform": "SwingUp_L",
+                    "weight": "IK_SwingUpL"
+                },
+                {
+                    "transform": "SwingHit_L",
+                    "weight": "IK_SwingHitL"
+                },
+                {
+                    "transform": "Recoil_L",
+                    "weight": "IK_RecoilL"
+                }
+            ]
+        },
+        "right": {
+            "bones": [],
+            "elbow": "",
+            "stretchWeights": [],
+            "elbowHint": {
+                "x": 0.4000000059604645,
+                "y": -0.6000000238418579,
+                "z": -0.5
+            },
+            "targets": [
+                {
+                    "transform": "Target_GripR",
+                    "weight": "IK_GripR"
+                },
+                {
+                    "transform": "HoldPoint_R",
+                    "weight": "IK_HoldR"
+                },
+                {
+                    "transform": "ReloadPoint_R",
+                    "weight": "IK_ReloadR"
+                },
+                {
+                    "transform": "ReloadBack_R",
+                    "weight": "IK_ReloadBackR"
+                },
+                {
+                    "transform": "SwingUp_R",
+                    "weight": "IK_SwingUpR"
+                },
+                {
+                    "transform": "SwingHit_R",
+                    "weight": "IK_SwingHitR"
+                },
+                {
+                    "transform": "Recoil_R",
+                    "weight": "IK_RecoilR"
+                }
+            ]
+        }
+    },
+    "itemIds": [],
+    "defaultItemId": 1,
+    "itemRotation": "forearm",
+    "aimFollow": "shoulders",
+    "springs": [
+        {
+            "bones": [
+                "hair.l",
+                "hair.r"
+            ],
+            "follow": "mixamorig:Spine2",
+            "stiffness": 0.003,
+            "drag": 0.10000000149011612,
+            "gravity": 1.0,
+            "radius": 1.5
+        }
+    ],
+    "springColliders": [
+        {
+            "bone": "mixamorig:Hips",
+            "tail": "mixamorig:Spine1",
+            "radius": 6.5
+        },
+        {
+            "bone": "mixamorig:Spine1",
+            "tail": "mixamorig:Neck",
+            "radius": 5.5
+        },
+        {
+            "bone": "mixamorig:Head",
+            "tail": "",
+            "radius": 7.0
+        },
+        {
+            "bone": "mixamorig:LeftUpLeg",
+            "tail": "mixamorig:LeftLeg",
+            "radius": 4.5
+        },
+        {
+            "bone": "mixamorig:RightUpLeg",
+            "tail": "mixamorig:RightLeg",
+            "radius": 4.5
+        },
+        {
+            "bone": "mixamorig:LeftLeg",
+            "tail": "mixamorig:LeftFoot",
+            "radius": 3.5
+        },
+        {
+            "bone": "mixamorig:RightLeg",
+            "tail": "mixamorig:RightFoot",
+            "radius": 3.5
+        }
+    ]
+}

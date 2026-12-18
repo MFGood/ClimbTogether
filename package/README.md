@@ -34,7 +34,7 @@ All players must have the same version of the mod and the game.
 ## Character models
 Every player is shown to the others as an animated 3D character. It walks, climbs with its hands on the real grip points, holds the items from the player's hands, reloads, swings and shows gun recoil.
 
-- The mod comes with two characters: **Neko** (the default) and **Soach** (the trader beetle). They are installed together with the mod from Thunderstore; their files are in the [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) folder of the repository.
+- The mod comes with three characters: **Neko** (the default), **Soach** (the trader beetle) and **Miku**. They are installed together with the mod from Thunderstore; their files are in the [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) folder of the repository.
 - Pick a character in the **CHARACTERS** tab of the multiplayer menu. Other players see it only if they have the same character installed; otherwise they see Neko.
 - To add a character by hand, copy its folder (for example `models/neko`) into `BepInEx/plugins/<mod folder>/characters/`, next to `ClimbTogether.dll`.
 - How to make your own character: [models/README.md](https://github.com/cutekitek/ClimbTogether/tree/main/models/README.md).
@@ -113,7 +113,7 @@ ClimbTogether - это мультиплеерный мод для White Knuckle.
 ## Модели персонажей
 Мод предоставляет возможность выбрать, каким вас увидят другие игроки: каждый игрок показывается анимированным 3D-персонажем. Он ходит, цепляется руками за настоящие точки хвата, держит предметы из рук игрока, перезаряжает оружие, замахивается и показывает отдачу при стрельбе.
 
-- В мод входят два персонажа: **Neko** (по умолчанию) и **Soach** (жук-торговец). Они устанавливаются вместе с модом из Thunderstore; их файлы лежат в папке [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) репозитория.
+- В мод входят три персонажа: **Neko** (по умолчанию), **Soach** (жук-торговец) и **Miku**. Они устанавливаются вместе с модом из Thunderstore; их файлы лежат в папке [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) репозитория.
 - Персонаж выбирается во вкладке **CHARACTERS** меню мультиплеера. Другие игроки видят его, только если у них установлен тот же персонаж, иначе они видят Neko.
 - Чтобы добавить персонажа вручную, скопируйте его папку (например `models/neko`) в `BepInEx/plugins/<папка мода>/characters/`, рядом с `ClimbTogether.dll`.
 - Как сделать своего персонажа: [models/README_RU.md](https://github.com/cutekitek/ClimbTogether/tree/main/models/README_RU.md).

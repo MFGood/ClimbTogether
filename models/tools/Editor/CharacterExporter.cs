@@ -43,6 +43,25 @@ namespace ClimbTogether.CharacterTools
     }
 
     [Serializable]
+    public sealed class Spring
+    {
+        public string[] bones = new string[0];
+        public string follow = "";
+        public float stiffness = 0.05f;
+        public float drag = 0.1f;
+        public float gravity = 1f;
+        public float radius;
+    }
+
+    [Serializable]
+    public sealed class SpringCollider
+    {
+        public string bone = "";
+        public string tail = "";
+        public float radius;
+    }
+
+    [Serializable]
     public sealed class Manifest
     {
         public int format = 2;
@@ -62,6 +81,9 @@ namespace ClimbTogether.CharacterTools
         public ItemId[] itemIds = new ItemId[0];
         public int defaultItemId = 1;
         public string itemRotation = "aim";
+        public string aimFollow = "";
+        public Spring[] springs = new Spring[0];
+        public SpringCollider[] springColliders = new SpringCollider[0];
     }
 
     public readonly struct Note
@@ -76,7 +98,7 @@ namespace ClimbTogether.CharacterTools
         public const string GameUnityVersion = "6000.3.9f1";
         public const string Extension = ".ctbundle";
         public static readonly string[] StretchModes = { "Elastic", "None" };
-        public static readonly string[] ItemRotations = { "aim", "socket" };
+        public static readonly string[] ItemRotations = { "aim", "socket", "forearm" };
 
         private static readonly Dictionary<string, AnimatorControllerParameterType> Known = BuildKnown();
 

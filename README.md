@@ -35,7 +35,7 @@ All players must have the same version of the mod and the game.
 ## Character models
 Every player is shown to the others as an animated 3D character. It walks, climbs with its hands on the real grip points, holds the items from the player's hands, reloads, swings and shows gun recoil.
 
-- The mod comes with two characters: **Neko** (the default) and **Soach** (the trader beetle). They are installed together with the mod from Thunderstore; their files are in the [models](models) folder of the repository.
+- The mod comes with three characters: **Neko** (the default), **Soach** (the trader beetle) and **Miku**. They are installed together with the mod from Thunderstore; their files are in the [models](models) folder of the repository.
 - Pick a character in the **CHARACTERS** tab of the multiplayer menu. Other players see it only if they have the same character installed; otherwise they see Neko.
 - To add a character by hand, copy its folder (for example `models/neko`) into `BepInEx/plugins/<mod folder>/characters/`, next to `ClimbTogether.dll`.
 - How to make your own character: [models/README.md](models/README.md).

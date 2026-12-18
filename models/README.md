@@ -15,6 +15,7 @@ have the same character installed; otherwise they see Neko, the default characte
 |---|---|---|---|
 | `neko` | Neko | Humanoid | small character with elastic arms; shown when a player has not picked a character |
 | `soach` | Soach | Generic | the trader beetle from the game, three-segment arms |
+| `miku` | Miku | Humanoid | Mixamo rig with idle, walk, sprint, crouch, jump, air and landing animations |
 
 ## Installing a character
 
@@ -68,7 +69,7 @@ A character folder holds exactly two files: `character.json` and `<id>.ctbundle`
 | Name | Who moves it | Purpose |
 |---|---|---|
 | `Target_GripL`, `Target_GripR` | the mod, every frame | the point the hand holds onto while climbing; rotation = view. Created if missing |
-| `Aim` | the mod rotates it to the view direction; the position is yours | put hold points, recoil points, look targets etc. under it |
+| `Aim` | the mod rotates it to the view direction; the position is yours, or the shoulders' with `aimFollow` | put hold points, recoil points, look targets etc. under it |
 | `Socket_HandL`, `Socket_HandR` | you (usually a child of the hand bone) | where a held item is attached; defaults to the hand bone |
 | `ItemAim_L`, `ItemAim_R` | you (for example a child of `Aim`, animated by clips) | if present, the held item takes this rotation; lets a swing tilt the hammer or recoil kick the gun up |
 
@@ -99,7 +100,7 @@ undeclared ones are skipped.
 | `FireL`, `FireR` | trigger | the gun in that hand fired a shot |
 | `SwingL`, `SwingR` | trigger | melee swing (hammer, rapier) |
 | `SwingChargedL`, `SwingChargedR` | trigger | fired together with `Swing*` when the swing was charged |
-| `Jump` | trigger | left the ground moving upward |
+| `Jump` | trigger | took off moving upward; set for one frame only, so a state that cannot take it then never replays the jump later |
 
 A typical setup:
 
@@ -174,7 +175,10 @@ The exporter writes this file. The tables below explain the fields if you want t
 | `arms` | yes, for IK | see below |
 | `itemIds` | no | `[{ "prefix": "Item_Handgun", "id": 2 }]`, matched against the game's item prefab name, first match wins; drives `ItemL/R` |
 | `defaultItemId` | no | `ItemL/R` value for held items no prefix matched; default 1 |
-| `itemRotation` | no | `aim` (default) points the item along the view, `socket` uses the socket rotation; `ItemAim_*` overrides both |
+| `itemRotation` | no | `aim` (default) points the item along the view, `socket` uses the socket rotation; `ItemAim_*` overrides both. `forearm` then tilts the result up or down to match the forearm (elbow to hand), so the item follows the arm instead of staying level |
+| `aimFollow` | no | `shoulders`: the mod moves `Aim` by how far the shoulders moved from the rest pose each frame, so held items and hold points follow landing, crouching and leaning without animating `Aim` yourself |
+| `springs` | no | bone chains the mod swings with simple physics after the animation and the arm IK (hair, tails, ribbons), see below |
+| `springColliders` | no | spheres or capsules the spring chains cannot pass through, see below |
 
 `arms.left` and `arms.right`:
 
@@ -187,6 +191,20 @@ The exporter writes this file. The tables below explain the fields if you want t
 | `targets` | `[{ "transform": "Target_GripL", "weight": "IK_GripL" }, ...]` |
 
 If one arm's targets sit under the other hand, that other arm is solved first.
+
+`springs` entries:
+
+| Field | Meaning |
+|---|---|
+| `bones` | the first bone of each chain; a chain follows the first child down to the last bone. A very short last bone (an `_end` leaf) is dropped so the tip keeps its parent's direction |
+| `follow` | optional bone (for example the chest) that orients the chain's rest shape instead of its parent, so hair attached to the head keeps hanging when the head looks up or down |
+| `stiffness` | 0..1, how strongly the chain is pulled back to its rest shape each 1/60 s; small values (0.005..0.02) let gravity win |
+| `drag` | 0..1, how much of the chain's swing relative to the body is lost each 1/60 s |
+| `gravity` | multiplier of 9.81 m/s² |
+| `radius` | the chain's thickness for collisions, in model units |
+
+`springColliders` entries: `bone` (center, or the start of a capsule), optional `tail` (the end of the capsule) and `radius` in model
+units. Put them on the hips, chest and legs so long hair rests on the body instead of passing through it.
 
 ### 8. Check it in the game
 

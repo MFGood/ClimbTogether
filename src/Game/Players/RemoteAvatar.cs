@@ -274,6 +274,7 @@ namespace ClimbTogether.Game.Players
                     Yaw = yaw,
                     Move = move,
                     Grounded = grounded,
+                    OnGround = (flags & PoseFlags.Grounded) != 0 && !swim,
                     Crouch = crouch,
                     Sprint = (flags & PoseFlags.Sprint) != 0,
                     Swim = swim,

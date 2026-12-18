@@ -7,7 +7,7 @@ namespace ClimbTogether.Game.Players
     {
         public float Speed, PlanarSpeed, VerticalSpeed, Pitch, Yaw;
         public Vector2 Move;
-        public bool Grounded, Crouch, Sprint, Swim, Hanging, Dead;
+        public bool Grounded, OnGround, Crouch, Sprint, Swim, Hanging, Dead;
         public Vector3 GripPointL, GripPointR;
         public bool GripL, GripR;
         public int ItemL, ItemR;
@@ -17,6 +17,8 @@ namespace ClimbTogether.Game.Players
     {
         public const string AimName = "Aim";
         private const float ReloadTimeout = 4f;
+        private const float JumpWindow = 0.4f;
+        private const float JumpSpeed = 1f;
         private static readonly string[] GripNames = { "Target_GripL", "Target_GripR" };
         private static readonly string[] SocketNames = { "Socket_HandL", "Socket_HandR" };
         private static readonly string[] ItemAimNames = { "ItemAim_L", "ItemAim_R" };
@@ -47,6 +49,7 @@ namespace ClimbTogether.Game.Players
         private readonly ArmStretchMode _stretchMode;
         private readonly float _maxStretch;
         private readonly bool _socketRotation;
+        private readonly bool _forearmRotation;
         private enum P
         {
             Speed, PlanarSpeed, VerticalSpeed, MoveX, MoveY, Pitch, ReachL, ReachR,
@@ -73,7 +76,11 @@ namespace ClimbTogether.Game.Players
         private readonly bool[] _has = new bool[(int)P.Count];
         private readonly float[] _reloadUntil = { -1f, -1f };
         private bool _paramsBound;
-        private bool _wasGrounded = true;
+        private bool _jumpArmed;
+        private float _leftGroundAt = -1f;
+        private readonly CharacterSprings _springs;
+        private readonly bool _aimFollow;
+        private readonly Vector3 _aimRest, _shouldersRest;
         private Quaternion _view = Quaternion.identity;
         private bool _posed;
         private bool _renderersOn = true;
@@ -86,6 +93,7 @@ namespace ClimbTogether.Game.Players
             _stretchMode = asset.StretchMode;
             _maxStretch = Mathf.Max(1f, asset.MaxElasticStretch);
             _socketRotation = string.Equals(asset.Manifest?.itemRotation, "socket", System.StringComparison.OrdinalIgnoreCase);
+            _forearmRotation = string.Equals(asset.Manifest?.itemRotation, "forearm", System.StringComparison.OrdinalIgnoreCase);
             _animator = root.GetComponent<Animator>();
             _animator.applyRootMotion = false;
             _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -118,6 +126,14 @@ namespace ClimbTogether.Game.Players
             _arms[0] = BuildArm(0, arms?.left, byName, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand);
             _arms[1] = BuildArm(1, arms?.right, byName, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand);
             if (_arms[0] != null && _arms[1] != null && DependsOn(_arms[0], _arms[1])) { _order[0] = 1; _order[1] = 0; }
+            _springs = CharacterSprings.Build(Id, asset.Manifest, byName, root.transform);
+            _aimFollow = string.Equals(asset.Manifest?.aimFollow, "shoulders", System.StringComparison.OrdinalIgnoreCase) && _aim != null && _arms[0] != null && _arms[1] != null;
+            if (_aimFollow)
+            {
+                _aimRest = root.transform.InverseTransformPoint(_aim.position);
+                _shouldersRest = Shoulders();
+            }
+            if (_springs != null) CtLog.Info($"[Characters] {Id}: springs {_springs.ChainCount} chains, {_springs.ColliderCount} colliders");
             CtLog.Info($"[Characters] {Id}: arms L={Describe(_arms[0])} R={Describe(_arms[1])} aim={(_aim != null ? "yes" : "no")} (manifest arms {(arms?.left?.targets?.Length ?? -1)}/{(arms?.right?.targets?.Length ?? -1)} targets)");
         }
 
@@ -273,9 +289,17 @@ namespace ClimbTogether.Game.Players
             float now = Time.time;
             SetBool(P.ReloadingL, now < _reloadUntil[0]);
             SetBool(P.ReloadingR, now < _reloadUntil[1]);
-            if (_wasGrounded && !s.Grounded && s.VerticalSpeed > 0.5f && !s.Hanging) Fire(P.Jump);
-            _wasGrounded = s.Grounded;
+            if (_has[(int)P.Jump]) _animator.ResetTrigger(_hash[(int)P.Jump]);
+            if (s.OnGround) { _jumpArmed = true; _leftGroundAt = -1f; }
+            else
+            {
+                if (_leftGroundAt < 0f) _leftGroundAt = now;
+                if (now - _leftGroundAt > JumpWindow) _jumpArmed = false;
+                else if (_jumpArmed && !s.Hanging && s.VerticalSpeed > JumpSpeed) { Fire(P.Jump); _jumpArmed = false; }
+            }
         }
+
+        private Vector3 Shoulders() => Root.transform.InverseTransformPoint((_arms[0].Upper.position + _arms[1].Upper.position) * 0.5f);
 
         private float ReachOf(int i, Vector3 point)
         {
@@ -315,7 +339,9 @@ namespace ClimbTogether.Game.Players
         public void LateApply()
         {
             if (Root == null || !_posed || !_paramsBound || !Root.activeInHierarchy) return;
+            if (_aimFollow) _aim.position = Root.transform.TransformPoint(_aimRest + Shoulders() - _shouldersRest);
             foreach (int i in _order) PoseArm(_arms[i]);
+            _springs?.Tick(Time.deltaTime);
         }
 
         public float IkWeight(int i, int target)
@@ -408,6 +434,16 @@ namespace ClimbTogether.Game.Players
             var at = arm?.Socket != null ? arm.Socket : arm?.Hand;
             pos = at != null ? at.position : Root != null ? Root.transform.position : default;
             rot = arm?.ItemAim != null ? arm.ItemAim.rotation : _socketRotation && arm?.Socket != null ? arm.Socket.rotation : _view;
+            if (_forearmRotation && arm?.Lower != null && arm.Hand != null)
+            {
+                var frame = _aim != null ? _aim.rotation : _view;
+                var dir = Quaternion.Inverse(frame) * (arm.Hand.position - arm.Lower.position);
+                if (dir.z > 1e-4f || Mathf.Abs(dir.y) > 1e-4f)
+                {
+                    float pitch = -Mathf.Atan2(dir.y, Mathf.Max(dir.z, 1e-4f)) * Mathf.Rad2Deg;
+                    rot = frame * Quaternion.Euler(pitch, 0f, 0f) * Quaternion.Inverse(frame) * rot;
+                }
+            }
         }
 
         public bool HandPosition(int i, out Vector3 pos)
@@ -421,6 +457,7 @@ namespace ClimbTogether.Game.Players
         {
             if (on == _renderersOn) return;
             _renderersOn = on;
+            if (on) _springs?.Reset();
             foreach (var r in _renderers) if (r != null) r.enabled = on;
         }
 

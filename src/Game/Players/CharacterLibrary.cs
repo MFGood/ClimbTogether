@@ -39,6 +39,25 @@ namespace ClimbTogether.Game.Players
     }
 
     [Serializable]
+    public sealed class CharacterSpring
+    {
+        public string[] bones;
+        public string follow;
+        public float stiffness = 0.05f;
+        public float drag = 0.1f;
+        public float gravity = 1f;
+        public float radius;
+    }
+
+    [Serializable]
+    public sealed class CharacterSpringCollider
+    {
+        public string bone;
+        public string tail;
+        public float radius;
+    }
+
+    [Serializable]
     public sealed class CharacterManifest
     {
         public int format;
@@ -58,6 +77,9 @@ namespace ClimbTogether.Game.Players
         public CharacterItemId[] itemIds;
         public int defaultItemId = 1;
         public string itemRotation = "aim";
+        public string aimFollow;
+        public CharacterSpring[] springs;
+        public CharacterSpringCollider[] springColliders;
     }
 
     internal sealed class CharacterAsset
