@@ -51,6 +51,7 @@ namespace ClimbTogether.CharacterTools
         public float drag = 0.1f;
         public float gravity = 1f;
         public float radius;
+        public float angleLimit;
     }
 
     [Serializable]

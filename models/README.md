@@ -197,14 +197,16 @@ If one arm's targets sit under the other hand, that other arm is solved first.
 | Field | Meaning |
 |---|---|
 | `bones` | the first bone of each chain; a chain follows the first child down to the last bone. A very short last bone (an `_end` leaf) is dropped so the tip keeps its parent's direction |
-| `follow` | optional bone (for example the chest) that orients the chain's rest shape instead of its parent, so hair attached to the head keeps hanging when the head looks up or down |
+| `follow` | optional bone that orients the chain's rest shape instead of its parent, so hair attached to the head keeps hanging when the head looks up or down. `root` uses only the character's facing, so the chain hangs as if standing whatever the chest and head do (best for long hair) |
 | `stiffness` | 0..1, how strongly the chain is pulled back to its rest shape each 1/60 s; small values (0.005..0.02) let gravity win |
-| `drag` | 0..1, how much of the chain's swing relative to the body is lost each 1/60 s |
+| `drag` | 0..1, how much of the chain's swing relative to its animated pose is lost each 1/60 s; higher is less fluid |
 | `gravity` | multiplier of 9.81 m/s² |
 | `radius` | the chain's thickness for collisions, in model units |
+| `angleLimit` | optional, degrees: how far each joint may bend away from the rest shape (the first joint from the rest direction, the others from their parent segment). Keeps long chains from curling up on jumps and fast turns; 15..30 suits braids, 0 = no limit |
 
 `springColliders` entries: `bone` (center, or the start of a capsule), optional `tail` (the end of the capsule) and `radius` in model
 units. Put them on the hips, chest and legs so long hair rests on the body instead of passing through it.
+Chains also never go below the character's feet, so long hair lies on the floor when crouching.
 
 ### 8. Check it in the game
 

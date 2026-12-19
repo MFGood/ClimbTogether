@@ -104,11 +104,12 @@
                 "hair.l",
                 "hair.r"
             ],
-            "follow": "mixamorig:Spine2",
-            "stiffness": 0.003,
-            "drag": 0.10000000149011612,
-            "gravity": 1.0,
-            "radius": 1.5
+            "follow": "root",
+            "stiffness": 0.008,
+            "drag": 0.3,
+            "gravity": 1.5,
+            "radius": 1.5,
+            "angleLimit": 20
         }
     ],
     "springColliders": [

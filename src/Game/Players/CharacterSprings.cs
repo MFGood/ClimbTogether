@@ -18,7 +18,7 @@ namespace ClimbTogether.Game.Players
             public Transform Follow;
             public Quaternion FollowRest;
             public Vector3[] Pos, Prev, Anim, LastAnim;
-            public float Stiffness, Drag, Gravity, Radius;
+            public float Stiffness, Drag, Gravity, Radius, AngleLimit;
             public bool Live;
         }
 
@@ -73,11 +73,17 @@ namespace ClimbTogether.Game.Players
                         Drag = Mathf.Clamp01(cfg.drag),
                         Gravity = cfg.gravity,
                         Radius = Mathf.Max(0f, cfg.radius),
+                        AngleLimit = Mathf.Clamp(cfg.angleLimit, 0f, 180f),
                     };
                     for (int i = 0; i < n; i++) chain.Rest[i] = chain.Bones[i].localRotation;
                     if (!string.IsNullOrEmpty(cfg.follow))
                     {
-                        if (byName.TryGetValue(cfg.follow, out var follow))
+                        if (string.Equals(cfg.follow, "root", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            chain.Follow = root;
+                            chain.FollowRest = Quaternion.Inverse(root.rotation) * chain.Bones[0].rotation;
+                        }
+                        else if (byName.TryGetValue(cfg.follow, out var follow))
                         {
                             chain.Follow = follow;
                             chain.FollowRest = Quaternion.Inverse(follow.rotation) * chain.Bones[0].rotation;
@@ -111,13 +117,11 @@ namespace ClimbTogether.Game.Players
             float scale = Mathf.Abs(_root.lossyScale.x);
             Vector3 rootPos = _root.position;
             if (_hasRoot && (rootPos - _lastRoot).sqrMagnitude > TeleportDistance * TeleportDistance) Reset();
-            Vector3 rootMove = _hasRoot ? rootPos - _lastRoot : Vector3.zero;
             _lastRoot = rootPos;
             _hasRoot = true;
             int steps = Mathf.Clamp(Mathf.CeilToInt(dt / SubStep - 0.01f), 1, MaxSubSteps);
             float h = dt / steps;
             float frames = h * 60f;
-            Vector3 rootStep = rootMove / steps;
             foreach (var c in _chains)
             {
                 int n = c.Bones.Length;
@@ -134,23 +138,35 @@ namespace ClimbTogether.Game.Players
                 float pull = 1f - Mathf.Pow(1f - c.Stiffness, frames);
                 Vector3 fall = Vector3.down * (9.81f * c.Gravity * h * h);
                 float radius = c.Radius * scale;
+                float floor = rootPos.y + radius;
                 for (int step = 1; step <= steps; step++)
                 {
                     float f = (float)step / steps;
                     c.Pos[0] = c.Prev[0] = Vector3.Lerp(c.LastAnim[0], c.Anim[0], f);
+                    Vector3 restPrev = Vector3.zero;
                     for (int i = 1; i < n; i++)
                     {
                         Vector3 anchor = Vector3.Lerp(c.LastAnim[i], c.Anim[i], f);
                         Vector3 rest = anchor - Vector3.Lerp(c.LastAnim[i - 1], c.Anim[i - 1], f);
+                        Vector3 carry = (c.Anim[i] - c.LastAnim[i]) / steps;
                         Vector3 v = c.Pos[i] - c.Prev[i];
-                        v = rootStep + (v - rootStep) * keep;
+                        v = carry + (v - carry) * keep;
                         c.Prev[i] = c.Pos[i];
                         Vector3 p = c.Pos[i] + v + fall;
                         p += (anchor - p) * pull;
                         float len = rest.magnitude;
                         p = Keep(c.Pos[i - 1], p, len, rest);
+                        if (c.AngleLimit > 0f)
+                        {
+                            Vector3 expected = i == 1 ? rest : Quaternion.FromToRotation(restPrev, c.Pos[i - 1] - c.Pos[i - 2]) * rest;
+                            Vector3 d = p - c.Pos[i - 1];
+                            if (Vector3.Angle(expected, d) > c.AngleLimit)
+                                p = c.Pos[i - 1] + Vector3.RotateTowards(expected, d, c.AngleLimit * Mathf.Deg2Rad, 0f).normalized * len;
+                        }
                         foreach (var col in _colliders) p = PushOut(col, p, radius, scale);
+                        if (p.y < floor) p.y = floor;
                         c.Pos[i] = Keep(c.Pos[i - 1], p, len, rest);
+                        restPrev = rest;
                     }
                 }
                 for (int i = 0; i < n; i++) c.LastAnim[i] = c.Anim[i];
