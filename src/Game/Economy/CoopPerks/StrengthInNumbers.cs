@@ -44,11 +44,13 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             _applied = Mathf.MoveTowards(_applied, _target, Time.deltaTime * Cap / Ease);
             if (Mathf.Abs(_applied - _target) < 0.0005f) _applied = _target;
             _buff.Set(p, _applied);
+            SinVignette.Set(_applied);
         }
 
         internal static void Reset()
         {
             _buff.Clear();
+            SinVignette.Clear();
             _target = _applied = 0f;
             _members.Clear();
         }
@@ -93,7 +95,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             return Mathf.Min(Cap, total);
         }
 
-        public static string Describe() => $"strength in numbers target {_target:0.000} applied {_applied:0.000}";
+        public static string Describe() => $"strength in numbers target {_target:0.000} applied {_applied:0.000} | {SinVignette.Describe()}";
     }
 
     [Serializable]
