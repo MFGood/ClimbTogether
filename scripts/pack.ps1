@@ -57,7 +57,7 @@ foreach ($model in Get-ChildItem $models -Directory -ErrorAction SilentlyContinu
 
 foreach ($kind in @('perks', 'trinkets')) {
     $art = Join-Path $root "assets\$kind"
-    if (-not (Test-Path $art)) { continue }
+    if (-not (Get-ChildItem $art -Filter *.png -ErrorAction SilentlyContinue)) { continue }
     $target = Join-Path $plugins "assets\$kind"
     New-Item -ItemType Directory -Force -Path $target | Out-Null
     Copy-Item (Join-Path $art '*.png') $target

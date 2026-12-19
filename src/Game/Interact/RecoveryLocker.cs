@@ -137,7 +137,7 @@ namespace ClimbTogether.Game.Interact
             if (Net.IsHost)
             {
                 var incoming = Parse(m.Json);
-                if (incoming == null || incoming.itemData.Count > MaxItems) return;
+                if (incoming?.itemData == null) return;
                 var pool = Parse(ReadPool()) ?? new ENV_ItemRecoverer.ItemRecoveryPool();
                 var known = new HashSet<string>();
                 foreach (var i in pool.itemData) known.Add(i.id);

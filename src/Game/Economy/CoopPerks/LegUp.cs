@@ -40,7 +40,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                     hold.jumpMult = JumpMult;
                     hold.jumpStrainMult = JumpStrainMult;
                     hold.strainRate = StrainRate;
-                    hold.allowAirbornJump = true;
                     CtLog.Info($"[CoopPerks] Leg Up: {PlayerGrab.NameOf(kv.Key)}'s hand is a leg up (jump x{JumpMult}, jump grip x{JumpStrainMult}, hang drain x{StrainRate})");
                 }
                 else if (!want && tuned) Restore(hold);

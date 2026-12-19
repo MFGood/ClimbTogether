@@ -85,6 +85,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         {
             _host.Clear(); _hostSeq = 0; _nextUid = 1; _hostRun = uint.MaxValue; _hostCapacity = BaseCapacity;
             View.Clear(); Capacity = BaseCapacity; ViewSeq = 0; HaveState = false;
+            Puts = 0; Takes = 0; Rejects = 0;
             PerkModule_EntangledPouch.Local?.ResetView();
         }
 
@@ -160,7 +161,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             var asset = CL_AssetManager.GetItemObjectPrefab(prefab);
             var item = data ?? asset?.itemData;
             if (asset == null || item == null) return "unknown item " + prefab;
-            if (!item.pocketable || !asset.itemData.pocketable) return "too large";
+            if (!item.pocketable || !asset.itemData.pocketable || !item.pouchable || !asset.itemData.pouchable) return "too large";
             if (IsMoney(item) || IsMoney(asset.itemData)) return "roaches can't be stashed";
             return null;
         }

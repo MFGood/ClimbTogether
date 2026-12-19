@@ -31,9 +31,10 @@ namespace ClimbTogether.Game.Entities
             var net = EntityNet.Of(__instance);
             if (net != null ? !net.HasAuthority : !Net.IsHost) return;
             try { Retarget(__instance); } catch (Exception e) { CtLog.Debug("[Entities] one-shot retarget: " + e.Message); }
-            if (__instance.target == null && ENT_Player.GetPlayer() != null)
+            var lp = ENT_Player.GetPlayer();
+            if (__instance.target == null && lp != null)
             {
-                __instance.SetTarget(ENT_Player.GetPlayer().transform);
+                __instance.SetTarget(lp.transform);
                 CtLog.Debug($"[Entities] {__instance.name} lost its target (gone); falling back to the local player");
             }
         }

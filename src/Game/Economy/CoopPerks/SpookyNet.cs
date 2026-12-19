@@ -167,7 +167,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
 
         private static void OnDone(SpookyPullDoneMsg m, MessageContext ctx)
         {
-            if (!Net.IsHost || ctx.IsLocal) return;
+            if (!Net.IsHost || ctx.IsLocal || ctx.Sender >= NetConst.MaxPlayers) return;
             HostDone(ctx.Sender, m);
         }
 

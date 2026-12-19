@@ -62,6 +62,7 @@ namespace ClimbTogether.Game.Players
             DeathFlow.OnSessionEnded();
             RemotePlayers.Clear();
             GrappleHooks.Reset();
+            TakeOverGuard.Clear();
             LocalPlayerSync.UpdateRegistry();
         }
 
@@ -86,6 +87,7 @@ namespace ClimbTogether.Game.Players
             RemotePlayers.OnSceneChanged();
             GrappleHooks.Reset();
             Spectator.Reset();
+            TakeOverGuard.Clear();
             DeathFlow.ResetRun();
             LocalPlayerSync.ResetRun();
         }

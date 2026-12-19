@@ -33,7 +33,7 @@ namespace ClimbTogether.Game.Entities
 
         private static void OnFx(RatKingFxMsg m, MessageContext ctx)
         {
-            if (!ctx.FromHost || ctx.IsLocal || Net.IsHost) return;
+            if (!ctx.FromHost || ctx.IsLocal || Net.IsHost || (m.Kind != Slam && m.Kind != Spinup)) return;
             DEN_RatKing rk = null;
             if (StaticIds.TryResolve(m.Id, out var t) && t != null) rk = t.GetComponent<DEN_RatKing>();
             if (rk == null) { var n = EntityNet.Resolve(m.Id); rk = n != null ? n.Entity as DEN_RatKing : null; }
@@ -61,7 +61,7 @@ namespace ClimbTogether.Game.Entities
         }
     }
 
-    [NetMessage(MsgIds.EntitiesBase + 46, RateLimit = 30)]
+    [NetMessage(MsgIds.EntitiesBase + 46, HostOnly = true, RateLimit = 30)]
     public struct RatKingFxMsg : INetMessage
     {
         public NetId Id;

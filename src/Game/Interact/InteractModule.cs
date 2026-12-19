@@ -140,7 +140,7 @@ namespace ClimbTogether.Game.Interact
             Items.Reset(); Clickables.Reset(); InteractReplay.Reset(); Devices.Reset(); Vehicles.Reset(); Ledger.Reset();
             WorldStates.Reset(); Ropes.Reset(); Traps.Reset(); WorldDevices.Reset();
             Doors.Reset(); Bazaar.Reset(); Computers.Reset(); Hatches.Reset(); Lifts.Reset();
-            Breakables.Reset(); GlassHits.Reset(); ZoneRelay.Reset(); Artifacts.Reset(); RecoveryLocker.Reset();
+            Breakables.Reset(); GlassHits.Reset(); ZoneRelay.Reset(); Artifacts.Reset(); RecoveryLocker.Reset(); ItemInserts.Reset();
         }
     }
 

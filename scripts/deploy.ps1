@@ -29,7 +29,7 @@ foreach ($model in Get-ChildItem (Join-Path $root 'models') -Directory -ErrorAct
 }
 foreach ($kind in @('perks', 'trinkets')) {
     $art = Join-Path $root "assets\$kind"
-    if (-not (Test-Path $art)) { continue }
+    if (-not (Get-ChildItem $art -Filter *.png -ErrorAction SilentlyContinue)) { continue }
     $target = Join-Path $dest "assets\$kind"
     New-Item -ItemType Directory -Force $target | Out-Null
     Copy-Item (Join-Path $art '*.png') $target -Force

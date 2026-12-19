@@ -108,7 +108,7 @@ namespace ClimbTogether.Game.Players
         {
             if (_root == null) return;
             dt = Mathf.Clamp(dt, 1e-4f, MaxStep);
-            float scale = _root.lossyScale.x;
+            float scale = Mathf.Abs(_root.lossyScale.x);
             Vector3 rootPos = _root.position;
             if (_hasRoot && (rootPos - _lastRoot).sqrMagnitude > TeleportDistance * TeleportDistance) Reset();
             Vector3 rootMove = _hasRoot ? rootPos - _lastRoot : Vector3.zero;

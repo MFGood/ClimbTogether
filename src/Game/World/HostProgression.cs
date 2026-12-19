@@ -85,7 +85,7 @@ namespace ClimbTogether.Game.World
         internal static string Describe()
         {
             var c = Client;
-            return $"client override {(c != null ? "on" : "off")}, facility {c?.FacilityUpgrades.Count ?? RunLifecycle.HostConfig?.FacilityUpgrades.Count ?? 0}, stat unlocks {c?.StatUnlocks.Count ?? 0}, xp {c?.Experience ?? 0}, sent {UpgradesSent}, applied {UpgradesApplied}, client purchases blocked {PurchasesBlocked}, client unlock flags kept local {UnlockFlagsKept}";
+            return $"client override {(c != null ? "on" : "off")}, facility {c?.FacilityUpgrades.Count ?? RunLifecycle.HostConfig?.FacilityUpgrades.Count ?? 0}, stat unlocks {c?.StatUnlocks.Count ?? 0}, xp {c?.Experience ?? 0}, sent {UpgradesSent}, applied {UpgradesApplied}, client purchases blocked {PurchasesBlocked}, client unlock flags blocked {UnlockFlagsKept}";
         }
     }
 

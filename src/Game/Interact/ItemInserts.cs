@@ -20,6 +20,8 @@ namespace ClimbTogether.Game.Interact
 
         public static void Init() => Net.On<ItemInsertMsg>(OnMsg);
 
+        internal static void Reset() => _spent.Clear();
+
 
         internal static bool InteractorWouldFire(UT_ItemInteractor ii, Clickable.InteractionInfo info)
         {

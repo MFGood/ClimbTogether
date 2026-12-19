@@ -137,7 +137,7 @@ namespace ClimbTogether.Game.Entities
             public float CurR, TgtR;
             public ushort Seq;
             public float Seen;
-            public bool Dying;
+            public bool Dying, Own;
         }
 
         private sealed class ClientRizzler
@@ -240,7 +240,12 @@ namespace ClimbTogether.Game.Entities
             var sys = PseudopodSync.SystemOf(_pp);
             if (sys == null || !Adopt(sys)) return;
             float now = Time.unscaledTime;
-            if (m.Seq != _recvSeq) { _recvSeq = m.Seq; _recvMask = 0; _recvNeed = Mathf.Min((int)m.Chunks, 31); }
+            if (m.Seq != _recvSeq)
+            {
+                short d = (short)(m.Seq - _recvSeq);
+                if (d < 0 && d > -64) return;
+                _recvSeq = m.Seq; _recvMask = 0; _recvNeed = Mathf.Min((int)m.Chunks, 31);
+            }
             if (m.Chunk < 31) _recvMask |= 1 << m.Chunk;
             if (m.Nodes != null)
                 foreach (var x in m.Nodes)
@@ -250,7 +255,7 @@ namespace ClimbTogether.Game.Entities
                         var ball = FX_MetaballManager.BallCreate(sys.system);
                         if (!PseudopodSync.BallValid(ball)) continue;
                         PseudopodSync.BallsCreated++;
-                        cn = new ClientNode { Ball = ball, Cur = x.Local, CurR = 0f };
+                        cn = new ClientNode { Ball = ball, Cur = x.Local, CurR = 0f, Own = true };
                         _client[x.Id] = cn;
                     }
                     cn.Tgt = x.Local; cn.TgtR = x.Radius; cn.Seq = m.Seq; cn.Seen = now; cn.Dying = false;
@@ -372,6 +377,10 @@ namespace ClimbTogether.Game.Entities
         {
             if (puppet) return;
             foreach (var id in new List<int>(_clientRizzlers.Keys)) DropRizzler(id);
+            var sys = _pp != null ? PseudopodSync.SystemOf(_pp) : null;
+            foreach (var kv in _client)
+                if (kv.Value.Own && sys != null) { FX_MetaballManager.BallDestroy(sys.system, kv.Value.Ball); PseudopodSync.BallsDestroyed++; }
+            _client.Clear(); _adopted = false; _recvMask = 0; _recvNeed = 0;
         }
 
         internal string Describe() => $"{name}: client nodes {_client.Count}, rizzlers {_clientRizzlers.Count}, adopted {_adopted}, last seq {_recvSeq}";

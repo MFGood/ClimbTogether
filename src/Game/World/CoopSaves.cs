@@ -74,9 +74,8 @@ namespace ClimbTogether.Game.World
                 var bytes = data.ToBytes();
                 string tmp = path + ".tmp";
                 File.WriteAllBytes(tmp, bytes);
-                if (File.Exists(path)) File.Copy(path, path + ".bak", true);
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(tmp, path);
+                if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");
+                else File.Move(tmp, path);
                 Saves++;
                 var sb = new StringBuilder();
                 foreach (var r in data.Players) sb.Append("\n    ").Append(r);
@@ -214,9 +213,8 @@ namespace ClimbTogether.Game.World
                 var bytes = data.ToBytes();
                 string tmp = path + ".tmp";
                 File.WriteAllBytes(tmp, bytes);
-                File.Copy(path, path + ".bak", true);
-                File.Delete(path);
-                File.Move(tmp, path);
+                if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");
+                else File.Move(tmp, path);
                 Saves++;
                 CtLog.Info($"[Saves] co-op save updated ({(removePosition ? "left the run: position save used up" : "disk save")}): {removed} position save(s) removed, {last.saveStates?.Count ?? 0} save states, disk lives {data.Disks.Total}");
             }

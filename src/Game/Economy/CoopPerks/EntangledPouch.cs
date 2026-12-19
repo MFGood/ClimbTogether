@@ -31,7 +31,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private readonly Dictionary<uint, PendingPut> _puts = new Dictionary<uint, PendingPut>();
         private readonly Dictionary<uint, Item> _takes = new Dictionary<uint, Item>();
         private readonly Dictionary<Item, uint> _pendingTok = new Dictionary<Item, uint>();
-        private readonly List<Item> _putQueue = new List<Item>();
         private readonly List<(Item item, uint uid)> _removed = new List<(Item, uint)>();
         private readonly HashSet<Item> _refusedShown = new HashSet<Item>();
         private readonly HashSet<uint> _expired = new HashSet<uint>();
@@ -63,7 +62,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             if (_inv != inv || _circle == null || !_circle.Alive) { Teardown(); Build(inv); _dirty = true; }
             if (_circle == null) return;
             if (_circle.Capacity != EntangledStore.Capacity) _circle.Resize(EntangledStore.Capacity, Taken(inv));
-            ProcessPuts();
             ProcessRemoved();
             ExpirePending();
             if (!_dirty && Time.time >= _nextCheck) _dirty = true;
@@ -89,6 +87,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                     }
                     break;
                 case EntangledAck.PutRejected:
+                    _expired.Remove(m.AckToken);
                     if (_puts.TryGetValue(m.AckToken, out var put))
                     {
                         _puts.Remove(m.AckToken);
@@ -113,7 +112,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         internal void ResetView()
         {
             foreach (var put in new List<PendingPut>(_puts.Values)) Refuse(put);
-            _puts.Clear(); _takes.Clear(); _putQueue.Clear(); _removed.Clear(); _pendingTok.Clear(); _expired.Clear();
+            _puts.Clear(); _takes.Clear(); _removed.Clear(); _pendingTok.Clear(); _expired.Clear();
             _dirty = true;
         }
 
@@ -202,7 +201,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             why = null;
             if (item == null || _circle == null || !CoopPerkConfig.Enabled) { why = "no pouch"; return false; }
             if (!item.pocketable || !item.pouchable) { why = "too large"; return false; }
-            if (_items.Count + _putQueue.Count >= EntangledStore.Capacity) { why = "the pouch is full"; return false; }
+            if (_items.Count >= EntangledStore.Capacity) { why = "the pouch is full"; return false; }
             why = EntangledStore.Refusal(item.prefabName, item);
             return why == null;
         }
@@ -214,9 +213,11 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             Arrange(inv);
             if (Syncing > 0 || Spectator.IsOutOfPlay(Player)) return;
             var vanilla = Pouches(inv);
-            foreach (var it in new List<Item>(inv.bagItems))
+            _scan.Clear();
+            _scan.AddRange(inv.bagItems);
+            foreach (var it in _scan)
             {
-                if (it == null || it.hasBeenDestroyed || _items.Contains(it) || _putQueue.Contains(it)) continue;
+                if (it == null || it.hasBeenDestroyed || _items.Contains(it)) continue;
                 var drop = it.GetDropObject(false);
                 if (drop == null || !drop.gameObject.activeSelf) continue;
                 if (!_circle.Inside(drop.transform.localPosition)) { _refusedShown.Remove(it); continue; }
@@ -230,6 +231,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         }
 
         private readonly List<Transform> _arrange = new List<Transform>();
+        private readonly List<Item> _scan = new List<Item>();
 
         private void Arrange(Inventory inv)
         {
@@ -304,14 +306,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             if (item == null || _onGone == null) return;
             item._OnPickupAction -= _onGone;
             item._OnClearDropObject -= _onGone;
-        }
-
-        private void ProcessPuts()
-        {
-            if (_putQueue.Count == 0) return;
-            var queue = new List<Item>(_putQueue);
-            _putQueue.Clear();
-            foreach (var item in queue) StartPut(item);
         }
 
         private void StartPut(Item item)
@@ -531,6 +525,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private readonly float _bagAngle;
         private readonly GameObject _go;
         private readonly SpriteRenderer _sr;
+        private Material _mat;
         private Vector3 _dir = Vector3.forward;
         private float _angle;
         private Vector3 _right = Vector3.right, _up = Vector3.up;
@@ -552,7 +547,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             _sr = _go.AddComponent<SpriteRenderer>();
             _sr.sprite = CircleSprite();
             var shader = Shader.Find("Sprites/Default");
-            if (shader != null) _sr.sharedMaterial = new Material(shader);
+            if (shader != null) { _mat = new Material(shader); _sr.sharedMaterial = _mat; }
             if (bag.backgroundCircle != null)
             {
                 _sr.sortingLayerID = bag.backgroundCircle.sortingLayerID;
@@ -710,13 +705,13 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             var toward = local.sqrMagnitude > 1e-6f ? local.normalized : _axis;
             if (Vector3.Angle(toward, _dir) < 0.5f) toward = _axis;
             var away = Tilt(_dir, toward, Radius + _bagAngle * 0.2f);
-            if (Vector3.Angle(toward, _dir) < 0.5f || toward == _axis) away = Tilt(_dir, _axis, Radius + _bagAngle * 0.2f);
             return away * ShellRadius;
         }
 
         internal void Destroy()
         {
             if (_go != null) UnityEngine.Object.Destroy(_go);
+            if (_mat != null) UnityEngine.Object.Destroy(_mat);
         }
 
         private static Sprite CircleSprite()
