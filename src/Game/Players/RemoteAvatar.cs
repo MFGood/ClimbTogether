@@ -9,6 +9,7 @@ namespace ClimbTogether.Game.Players
         public Vector3 HeadPosition { get; private set; }
         public Vector3 Forward { get; private set; } = Vector3.forward;
         public bool Visible { get; private set; }
+        public Vector3 Velocity { get; private set; }
 
         private readonly Transform _body, _head, _visor;
         private readonly Transform[] _hands = new Transform[2];
@@ -120,6 +121,8 @@ namespace ClimbTogether.Game.Players
                 if (v > MaxPlanarSpeed) v = _planarSpeed;
                 if (Mathf.Abs(vy) > MaxPlanarSpeed * 2f) vy = _verticalSpeed;
                 float k = 1f - Mathf.Exp(-dt * 10f);
+                Vector3 raw = (worldPos - _lastWorld) / dt;
+                if (raw.sqrMagnitude < MaxPlanarSpeed * MaxPlanarSpeed * 4f) Velocity = Vector3.Lerp(Velocity, raw, k);
                 _planarSpeed = Mathf.Lerp(_planarSpeed, v, k);
                 _verticalSpeed = Mathf.Lerp(_verticalSpeed, vy, k);
             }
@@ -211,7 +214,16 @@ namespace ClimbTogether.Game.Players
             if (Root == null || Visible == v && Root.activeSelf == v) return;
             Visible = v;
             Root.SetActive(v);
-            if (!v) { _handInit = false; _hasLastWorld = false; _planarSpeed = 0f; _verticalSpeed = 0f; _airTime = 0f; _feetInit = false; }
+            if (!v) { _handInit = false; _hasLastWorld = false; _planarSpeed = 0f; _verticalSpeed = 0f; _airTime = 0f; _feetInit = false; Velocity = Vector3.zero; }
+        }
+
+        internal CharacterModel DetachModel()
+        {
+            var m = _model;
+            _model = null;
+            _characterId = null;
+            _renderersDirty = true;
+            return m != null && m.Root != null ? m : null;
         }
 
         public void Apply(Vector3 worldPos, float yaw, float pitch, bool crouch, Vector3 h0, bool g0, Vector3 h1, bool g1, float dt, HeldSlot[] held = null, PoseFlags flags = PoseFlags.Grounded, Vector2 move = default)
@@ -377,31 +389,6 @@ namespace ClimbTogether.Game.Players
             for (int l = 0; l < 32; l++)
                 if (l != playerLayer && !Physics.GetIgnoreLayerCollision(playerLayer, l)) mask |= 1 << l;
             return mask;
-        }
-
-        public void PoseCorpse(Vector3 spot, float yaw, int ignoreLayer)
-        {
-            if (Root == null) return;
-            SetVisible(true);
-            Vector3 floor = spot;
-            int mask = ~0;
-            if (ignoreLayer >= 0) mask &= ~(1 << ignoreLayer);
-            if (Physics.Raycast(spot + Vector3.up * 0.5f, Vector3.down, out var hit, 4f, mask, QueryTriggerInteraction.Ignore)) floor = hit.point;
-            var rot = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(-90f, 0f, 0f);
-            Root.transform.SetPositionAndRotation(floor + Vector3.up * _bodyRadius - rot * (_bodyCenter + Vector3.up * (_eyeHeight * 0.5f)), rot);
-            _body.localPosition = _bodyCenter + Vector3.down * 0.15f;
-            _head.localPosition = new Vector3(0f, _eyeHeight, 0f);
-            _head.localRotation = Quaternion.Euler(-25f, 0f, 20f);
-            HeadPosition = _head.position;
-            for (int i = 0; i < 2; i++)
-            {
-                Vector3 shoulder = Root.transform.TransformPoint(new Vector3(i == 0 ? -0.22f : 0.22f, _eyeHeight - 0.3f, 0f));
-                Vector3 hand = Root.transform.TransformPoint(new Vector3(i == 0 ? -0.55f : 0.5f, _eyeHeight - 0.75f, i == 0 ? 0.1f : -0.05f));
-                _hands[i].position = hand;
-                _hands[i].localScale = Vector3.one * 0.16f;
-                PlaceArm(_arms[i], shoulder, hand);
-            }
-            ApplyColor(Color.Lerp(_color, new Color(0.35f, 0.05f, 0.05f), 0.45f));
         }
 
         private bool _hiddenNear;

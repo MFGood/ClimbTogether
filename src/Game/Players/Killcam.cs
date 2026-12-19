@@ -31,14 +31,13 @@ namespace ClimbTogether.Game.Players
         private static Vector3 _corpse;
         private static ushort _corpseLevel = LevelSpace.NoLevel;
         private static Vector3 _corpseLocal;
-        private static Vector3 _corpseRootOffset;
         private static float _yaw;
         private static Transform _killerT;
         private static GameEntity _killerEntity;
         private static bool _killerIsMass;
         private static bool _hasKillerPoint;
         private static Vector3 _killerPoint;
-        private static RemoteAvatar _corpseAvatar;
+        private static Ragdoll _ragdoll;
         private static Vector3 _camVel;
 
         public static float Remaining => Active ? Mathf.Max(0f, Duration - (Time.unscaledTime - _start)) : 0f;
@@ -67,14 +66,7 @@ namespace ClimbTogether.Game.Players
             ResolveKiller(info, type);
             try { DeathMessage = CL_LocalizationManager.GetLocalization("deathmessages", (type ?? "").ToLowerInvariant()); } catch { DeathMessage = null; }
             if (string.IsNullOrEmpty(DeathMessage)) DeathMessage = null;
-            try
-            {
-                string name = PlayerRegistry.Local?.Name ?? "me";
-                _corpseAvatar = new RemoteAvatar(Net.LocalPeer, name + "_corpse");
-                _corpseAvatar.PoseCorpse(_corpse, _yaw, p.gameObject.layer);
-                _corpseRootOffset = _corpseAvatar.Root.transform.position - _corpse;
-            }
-            catch (Exception e) { CtLog.Debug("[Players] killcam corpse: " + e.Message); _corpseAvatar = null; }
+            _ragdoll = Ragdolls.ForLocal(p, type, Duration);
             CtLog.Info($"[Players] killcam: {type} killer={(KillerName ?? "unknown")}");
         }
 
@@ -82,16 +74,22 @@ namespace ClimbTogether.Game.Players
 
         public static void Tick()
         {
+            if (_ragdoll != null && _ragdoll.Alive)
+            {
+                _corpse = _ragdoll.Center + Vector3.down * 0.3f;
+                _corpseLevel = LevelSpace.ToLocal(_corpse, out _corpseLocal);
+                return;
+            }
+            _ragdoll = null;
             if (_corpseLevel != LevelSpace.NoLevel && LevelSpace.TryToWorld(_corpseLevel, _corpseLocal, out var w)) _corpse = w;
-            if (_corpseAvatar?.Root != null) _corpseAvatar.Root.transform.position = _corpse + _corpseRootOffset;
         }
 
         public static void End()
         {
             _active = false;
             _corpseLevel = LevelSpace.NoLevel;
-            _corpseAvatar?.Destroy();
-            _corpseAvatar = null;
+            if (_ragdoll != null) _ragdoll.Life = 0f;
+            _ragdoll = null;
             _killerT = null; _killerEntity = null; _killerIsMass = false; _hasKillerPoint = false;
             KillerName = null; DeathMessage = null;
         }
@@ -184,6 +182,7 @@ namespace ClimbTogether.Game.Players
             {
                 int mask = ~0;
                 if (ignoreLayer >= 0) mask &= ~(1 << ignoreLayer);
+                if (Ragdolls.Layer >= 0) mask &= ~(1 << Ragdolls.Layer);
                 if (Physics.SphereCast(focus, 0.2f, dir / len, out var hit, len, mask, QueryTriggerInteraction.Ignore))
                     desired = focus + dir / len * Mathf.Max(0.4f, hit.distance - 0.1f);
             }

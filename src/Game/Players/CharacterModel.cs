@@ -344,6 +344,10 @@ namespace ClimbTogether.Game.Players
             _springs?.Tick(Time.deltaTime);
         }
 
+        internal void TickSprings(float dt) => _springs?.Tick(dt);
+
+        internal Renderer[] Renderers => _renderers;
+
         public float IkWeight(int i, int target)
         {
             if (Root == null || !_paramsBound) return -1f;

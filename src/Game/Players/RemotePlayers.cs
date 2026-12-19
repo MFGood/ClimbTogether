@@ -164,6 +164,7 @@ namespace ClimbTogether.Game.Players
                 }
 
                 bool show = inGame && rp.Resolved && !dead && Interact.Areas.SameAsLocal(s.Level);
+                if (dead && inGame && rp.Avatar != null && rp.Avatar.Visible) Ragdolls.OnRemoteDying(rp);
                 if (rp.Avatar != null)
                 {
                     rp.Avatar.SetVisible(show);

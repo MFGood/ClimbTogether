@@ -31,6 +31,7 @@ namespace ClimbTogether.Game.Players
             Net.On<DamageTakenMsg>(RemotePlayers.OnDamageTaken);
 
             Net.On<DiedMsg>(DeathFlow.OnDied);
+            Net.On<DiedMsg>(Ragdolls.OnDied);
             Net.On<RespawnedMsg>(DeathFlow.OnRespawned);
             Net.On<RespawnAssignMsg>(DeathFlow.OnRespawnAssign);
             Net.On<RosterMsg>(DeathFlow.OnRoster);
@@ -60,6 +61,7 @@ namespace ClimbTogether.Game.Players
         public override void OnSessionEnded(string reason)
         {
             DeathFlow.OnSessionEnded();
+            Ragdolls.Clear();
             RemotePlayers.Clear();
             GrappleHooks.Reset();
             TakeOverGuard.Clear();
@@ -87,6 +89,7 @@ namespace ClimbTogether.Game.Players
             RemotePlayers.OnSceneChanged();
             GrappleHooks.Reset();
             Spectator.Reset();
+            Ragdolls.Clear();
             TakeOverGuard.Clear();
             DeathFlow.ResetRun();
             LocalPlayerSync.ResetRun();
@@ -112,6 +115,7 @@ namespace ClimbTogether.Game.Players
             }
             LocalPlayerSync.TickSend();
             RemotePlayers.LateTick();
+            Ragdolls.Tick();
             Entities.GrappleTether.LateTick();
             GrappleHooks.LateTick();
             Spectator.LateUpdate();
