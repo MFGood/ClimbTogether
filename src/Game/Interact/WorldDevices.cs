@@ -28,7 +28,7 @@ namespace ClimbTogether.Game.Interact
             Net.On<PrinterPrint>(OnPrint);
         }
 
-        public static void Reset() { _freqKnown.Clear(); _printAllowance.Clear(); }
+        public static void Reset() { _freqKnown.Clear(); EndPrint(); }
 
 
         private static int Level(ENV_WarpFissure.FissureState s)
@@ -149,27 +149,30 @@ namespace ClimbTogether.Game.Interact
         }
 
 
+        private static ENV_ItemPrinter _printing;
+        private static ItemPrinterRecipe _printingRecipe;
+        private static bool _printSent;
+
+        internal static void BeginPrint(App_ItemPrinter app, App_ItemPrinter_Card card)
+        {
+            if (!Net.IsClient || app == null || card == null) return;
+            _printing = app.GetItemPrinter();
+            _printingRecipe = card.GetRecipe();
+            _printSent = false;
+        }
+
+        internal static void EndPrint() { _printing = null; _printingRecipe = null; _printSent = false; }
+
         internal static bool BeforePrinterCreate(ENV_ItemPrinter p, GameObject itemObject)
         {
             if (!Net.IsClient) return true;
-            if (InteractScope.ClientWorldEffectsBlocked || p == null || itemObject == null) return false;
-            if (!InteractScope.TryGetId(p, out var id) || !FindItem(p, itemObject, out int r, out int i)) return false;
+            if (InteractScope.ClientWorldEffectsBlocked || p == null || p != _printing || _printSent) return false;
+            _printSent = true;
+            int r = p.itemPrinterRecipes != null ? p.itemPrinterRecipes.IndexOf(_printingRecipe) : -1;
+            if (r < 0 || !InteractScope.TryGetId(p, out var id)) return false;
             Prints++;
-            Net.Send(new PrinterPrint { Id = id, Recipe = r, Item = i }, Target.Host);
-            return false;
-        }
-
-        private static bool FindItem(ENV_ItemPrinter p, GameObject go, out int recipe, out int item)
-        {
-            recipe = item = -1;
-            if (p.itemPrinterRecipes == null) return false;
-            for (int r = 0; r < p.itemPrinterRecipes.Count; r++)
-            {
-                var rec = p.itemPrinterRecipes[r];
-                if (rec == null || rec.items == null) continue;
-                for (int i = 0; i < rec.items.Count; i++)
-                    if (rec.items[i] != null && rec.items[i].gameObject == go) { recipe = r; item = i; return true; }
-            }
+            Net.Send(new PrinterPrint { Id = id, Recipe = r }, Target.Host);
+            CtLog.Info($"[Printer] asked the host to print {_printingRecipe.name} at {id}");
             return false;
         }
 
@@ -178,31 +181,24 @@ namespace ClimbTogether.Game.Interact
             if (Net.IsHost && p != null) WorldStates.Record(p, WorldStateKind.PrinterCrafts, WorldStates.PrinterCrafts(p));
         }
 
-        private static readonly Dictionary<(NetId printer, byte peer, int recipe), (int count, float until)> _printAllowance = new Dictionary<(NetId, byte, int), (int, float)>();
-
         private static void OnPrint(PrinterPrint m, MessageContext ctx)
         {
             if (!Net.IsHost || ctx.IsLocal) return;
             var p = InteractScope.Resolve<ENV_ItemPrinter>(m.Id);
             if (p == null || p.itemPrinterRecipes == null || m.Recipe < 0 || m.Recipe >= p.itemPrinterRecipes.Count) return;
             var rec = p.itemPrinterRecipes[m.Recipe];
-            if (rec == null || rec.items == null || m.Item < 0 || m.Item >= rec.items.Count || rec.items[m.Item] == null) return;
+            if (rec == null || rec.items == null || rec.unavailable) return;
             if (!InteractScope.InRange(ctx.Sender, p.transform.position, 20f)) return;
-            var allowanceKey = (m.Id, ctx.Sender, m.Recipe);
-            if (m.Item == 0)
-            {
-                if (WorldStates.PrinterCrafts(p) < 1 && p.maxCrafts > 0) { CtLog.Warn($"[Printer] peer {ctx.Sender}: no crafts left"); return; }
-                WorldStates.PrinterCrafts(p)--;
-                _printAllowance[allowanceKey] = (rec.items.Count - 1, Time.time + 10f);
-            }
-            else
-            {
-                if (!_printAllowance.TryGetValue(allowanceKey, out var left) || left.count < 1 || Time.time > left.until) { CtLog.Warn($"[Printer] peer {ctx.Sender}: item {m.Item} of recipe {m.Recipe} without a paid print"); return; }
-                if (left.count == 1) _printAllowance.Remove(allowanceKey); else _printAllowance[allowanceKey] = (left.count - 1, left.until);
-            }
+            if (WorldStates.PrinterCrafts(p) < 1 && p.maxCrafts > 0) { CtLog.Warn($"[Printer] peer {ctx.Sender}: no crafts left"); return; }
+            WorldStates.PrinterCrafts(p)--;
             Prints++;
-            try { p.CreateItem(rec.items[m.Item].gameObject); }
-            catch (Exception e) { CtLog.Warn("[Printer] create: " + e.Message); }
+            CtLog.Info($"[Printer] printing {rec.name} for #{ctx.Sender} ({WorldStates.PrinterCrafts(p)}/{p.maxCrafts} left)");
+            foreach (var item in rec.items)
+            {
+                if (item == null) continue;
+                try { p.CreateItem(item.gameObject); }
+                catch (Exception e) { CtLog.Warn("[Printer] create: " + e.Message); }
+            }
         }
 
 

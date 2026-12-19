@@ -7,7 +7,7 @@ namespace ClimbTogether.Game.World
 {
     internal static class FlagSync
     {
-        private const int MaxName = 128, MaxData = 512;
+        internal const int MaxName = 128, MaxData = 2048;
         private static readonly List<FlagSetMsg> _buffer = new List<FlagSetMsg>();
         private static readonly Dictionary<UT_FlagToggle, bool> _toggles = new Dictionary<UT_FlagToggle, bool>();
         public static int Applied, Requested, Broadcast;
@@ -39,15 +39,23 @@ namespace ClimbTogether.Game.World
             }
         }
 
-        internal static bool IsLocalOnly(string name) => Economy.SharedPerkEffects.IsPersonalFlag(name) || Interact.RecoveryLocker.IsPoolFlag(name);
+        internal static bool IsLocalOnly(string name) => Economy.SharedPerkEffects.IsPersonalFlag(name) || Interact.RecoveryLocker.IsPoolFlag(name) || Interact.EquipmentLockers.IsLockerFlag(name);
 
         internal static bool IsUnlockFlag(string name) => name != null && name.StartsWith("unlock_", StringComparison.Ordinal);
 
         private static bool Valid(string name, string data) => !string.IsNullOrEmpty(name) && name.Length <= MaxName && (data == null || data.Length <= MaxData);
 
 
+        internal static bool Fits(string name, string data)
+        {
+            if (Valid(name, data)) return true;
+            CtLog.Warn($"[World] flag '{name}' is too long to share ({data?.Length ?? 0} chars): kept local");
+            return false;
+        }
+
         internal static void HostBroadcast(string name, bool state, string data, bool presession)
         {
+            if (!Fits(name, data)) return;
             Broadcast++;
             Net.Send(new FlagSetMsg { Name = name, State = state, Data = data ?? "", Presession = presession }, Target.Others);
         }
@@ -139,10 +147,11 @@ namespace ClimbTogether.Game.World
             if (Net.Suppressed) { save = false; return true; }
             if (Net.IsClient)
             {
+                if (Interact.EquipmentLockers.IsLockerFlag(name)) return true;
                 save = false;
                 if (FlagSync.IsUnlockFlag(name) && RunLifecycle.ClientFollowing) { HostProgression.UnlockFlagsKept++; __result = CL_GameManager.GetGameFlag(name); return false; }
                 if (FlagSync.IsLocalOnly(name)) return true;
-                if (!string.IsNullOrEmpty(name))
+                if (!string.IsNullOrEmpty(name) && FlagSync.Fits(name, data))
                     Net.Send(new FlagRequestMsg { Name = name, State = state, Data = data ?? "", Presession = presession }, Target.Host);
             }
             return true;

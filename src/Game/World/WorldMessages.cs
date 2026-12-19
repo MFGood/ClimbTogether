@@ -229,16 +229,16 @@ namespace ClimbTogether.Game.World
     public struct FlagSetMsg : INetMessage
     {
         public string Name; public bool State; public string Data; public bool Presession;
-        public void Write(BitWriter w) { w.WriteString(Name, 128); w.WriteBool(State); w.WriteString(Data ?? "", 512); w.WriteBool(Presession); }
-        public void Read(BitReader r) { Name = r.ReadString(128); State = r.ReadBool(); Data = r.ReadString(512); Presession = r.ReadBool(); }
+        public void Write(BitWriter w) { w.WriteString(Name, FlagSync.MaxName); w.WriteBool(State); w.WriteString(Data ?? "", FlagSync.MaxData); w.WriteBool(Presession); }
+        public void Read(BitReader r) { Name = r.ReadString(FlagSync.MaxName); State = r.ReadBool(); Data = r.ReadString(FlagSync.MaxData); Presession = r.ReadBool(); }
     }
 
     [NetMessage(MsgIds.WorldBase + 11, RateLimit = 60)]
     public struct FlagRequestMsg : INetMessage
     {
         public string Name; public bool State; public string Data; public bool Presession;
-        public void Write(BitWriter w) { w.WriteString(Name, 128); w.WriteBool(State); w.WriteString(Data ?? "", 512); w.WriteBool(Presession); }
-        public void Read(BitReader r) { Name = r.ReadString(128); State = r.ReadBool(); Data = r.ReadString(512); Presession = r.ReadBool(); }
+        public void Write(BitWriter w) { w.WriteString(Name, FlagSync.MaxName); w.WriteBool(State); w.WriteString(Data ?? "", FlagSync.MaxData); w.WriteBool(Presession); }
+        public void Read(BitReader r) { Name = r.ReadString(FlagSync.MaxName); State = r.ReadBool(); Data = r.ReadString(FlagSync.MaxData); Presession = r.ReadBool(); }
     }
 
 

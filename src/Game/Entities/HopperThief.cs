@@ -14,14 +14,26 @@ namespace ClimbTogether.Game.Entities
         public void Read(BitReader r) { Id = r.ReadNetId(); }
     }
 
+    [NetMessage(MsgIds.EntitiesBase + 49, RateLimit = 10)]
+    public struct ThiefLeapMsg : INetMessage
+    {
+        public NetId Id; public byte Victim;
+        public void Write(BitWriter w) { w.WriteNetId(Id); w.WriteByte(Victim); }
+        public void Read(BitReader r) { Id = r.ReadNetId(); Victim = r.ReadByte(); }
+    }
+
     public static class HopperThief
     {
-        public static int AttachesSent, AttachesApplied, AttachesDropped;
+        public static int AttachesSent, AttachesApplied, AttachesDropped, LeapsForwarded, Landed;
 
         private static readonly Dictionary<NetId, float> _pending = new Dictionary<NetId, float>();
         private static readonly List<NetId> _done = new List<NetId>();
 
-        internal static void Init() => Net.On<ThiefAttachMsg>(OnAttachMsg);
+        internal static void Init()
+        {
+            Net.On<ThiefAttachMsg>(OnAttachMsg);
+            Net.On<ThiefLeapMsg>(OnLeapMsg);
+        }
 
         internal static void Clear() => _pending.Clear();
 
@@ -37,23 +49,56 @@ namespace ClimbTogether.Game.Entities
             return io != null && io.itemData != null && io.itemData.inventory != null;
         }
 
-        internal static void HostLeapHit(DEN_Hopper_Thief thief, GameEntity victim)
+        internal static void LeapHit(DEN_Hopper_Thief thief, GameEntity victim)
         {
-            if (!Net.IsHost || thief == null || thief.dead || InBag(thief)) return;
+            if (!Net.Active || Net.Suppressed || thief == null || thief.dead || InBag(thief)) return;
             var net = EntityNet.Of(thief);
-            if (net == null || !net.HasAuthority || !net.IsRegistered) return;
+            if (net == null || !net.IsWired || net.WireAuthority != Net.LocalPeer) return;
             var p = AIPlayer.ForEntity(victim);
             if (p == null || p.IsLocal || !p.Alive) return;
-            AttachesSent++;
-            CtLog.Info($"[Entities] woolly hopper {net.Id} leapt into #{p.Peer}'s bag");
-            Replicator.SetAuthority(net.Id, p.Peer);
-            Net.Send(new ThiefAttachMsg { Id = net.Id }, Target.ToPeer(p.Peer), Delivery.Reliable);
+            if (Net.IsHost) { HandOver(net, p.Peer); return; }
+            LeapsForwarded++;
+            CtLog.Info($"[Entities] woolly hopper {net.WireId} leapt at #{p.Peer}: asking the host to hand it over");
+            Net.Send(new ThiefLeapMsg { Id = net.WireId, Victim = p.Peer }, Target.Host, Delivery.Reliable);
         }
 
-        internal static void AfterLocalAttach(DEN_Hopper_Thief thief, GameEntity victim)
+        private static void OnLeapMsg(ThiefLeapMsg m, MessageContext ctx)
         {
-            if (!Net.Active || Net.Suppressed || thief == null || victim == null || victim != ENT_Player.GetPlayer() || !InBag(thief)) return;
-            EntityPickups.OnLocalPickup(thief.GetComponent<Item_Object>());
+            if (!Net.IsHost || ctx.IsLocal) return;
+            var net = EntityNet.Resolve(m.Id);
+            if (net == null || !net.IsWired || net.WireAuthority != ctx.Sender || !(net.Entity is DEN_Hopper_Thief t) || t.dead) return;
+            var p = PlayerRegistry.Get(m.Victim);
+            if (p == null || !p.Alive) return;
+            HandOver(net, p.Peer);
+        }
+
+        private static void HandOver(EntityNet net, byte peer)
+        {
+            var id = net.WireId;
+            AttachesSent++;
+            CtLog.Info($"[Entities] woolly hopper {id} leapt into #{peer}'s bag");
+            Replicator.SetAuthority(id, peer);
+            if (peer == Net.LocalPeer) _pending[id] = Time.time + 3f;
+            else Net.Send(new ThiefAttachMsg { Id = id }, Target.ToPeer(peer), Delivery.Reliable);
+        }
+
+        internal static bool BeforeLocalAttach(DEN_Hopper_Thief thief, GameEntity victim)
+        {
+            if (!Net.Active || Net.Suppressed || thief == null || victim == null || victim != ENT_Player.GetPlayer() || InBag(thief)) return true;
+            return Claim(thief);
+        }
+
+        private static bool Claim(DEN_Hopper_Thief thief)
+        {
+            var io = thief.GetComponent<Item_Object>();
+            return io == null || io.itemData == null || Interact.Items.BeforeAddToHand(Inventory.instance, io.itemData);
+        }
+
+        internal static void AnnounceLanded(GameObject go)
+        {
+            if (!Net.Active || go == null || !EntitySpawns.Route(go)) return;
+            Landed++;
+            CtLog.Info($"[Entities] woolly hopper {go.name} landed here: shared as {EntityNet.Of(go.GetComponent<GameEntity>())?.Id}");
         }
 
         private static void OnAttachMsg(ThiefAttachMsg m, MessageContext ctx)
@@ -81,25 +126,26 @@ namespace ClimbTogether.Game.Entities
         {
             var thief = net.Entity as DEN_Hopper_Thief;
             var lp = ENT_Player.GetPlayer();
-            if (thief == null || thief.dead || lp == null || lp.dead) { Replicator.ReleaseAuthority(net.Id); AttachesDropped++; return; }
+            var id = net.WireId;
+            if (thief == null || thief.dead || lp == null || lp.dead) { Replicator.ReleaseAuthority(id); AttachesDropped++; return; }
             if (InBag(thief)) return;
             try
             {
+                if (!Claim(thief)) { Replicator.ReleaseAuthority(id); AttachesDropped++; return; }
                 using (Net.Suppress()) thief.Attach(lp);
-                if (!InBag(thief)) { Replicator.ReleaseAuthority(net.Id); AttachesDropped++; return; }
+                if (!InBag(thief)) { Replicator.ReleaseAuthority(id); AttachesDropped++; return; }
                 AttachesApplied++;
-                CtLog.Info($"[Entities] woolly hopper {net.Id} is in our bag now");
-                EntityPickups.OnLocalPickup(thief.GetComponent<Item_Object>());
+                CtLog.Info($"[Entities] woolly hopper {id} is in our bag now");
             }
             catch (Exception e)
             {
                 AttachesDropped++;
                 CtLog.Warn("[Entities] woolly hopper attach failed: " + e.Message);
-                Replicator.ReleaseAuthority(net.Id);
+                Replicator.ReleaseAuthority(id);
             }
         }
 
-        public static string Describe() => $"woolly hoppers sent {AttachesSent} applied {AttachesApplied} dropped {AttachesDropped} pending {_pending.Count}";
+        public static string Describe() => $"woolly hoppers sent {AttachesSent} applied {AttachesApplied} dropped {AttachesDropped} forwarded {LeapsForwarded} landed {Landed} pending {_pending.Count}";
     }
 
     [HarmonyPatch]
@@ -107,10 +153,10 @@ namespace ClimbTogether.Game.Entities
     {
         [HarmonyPatch(typeof(DEN_Hopper_Thief), nameof(DEN_Hopper_Thief.OnLeapHit))]
         [HarmonyPostfix]
-        private static void LeapHitPostfix(DEN_Hopper_Thief __instance, GameEntity __1) => HopperThief.HostLeapHit(__instance, __1);
+        private static void LeapHitPostfix(DEN_Hopper_Thief __instance, GameEntity __1) => HopperThief.LeapHit(__instance, __1);
 
         [HarmonyPatch(typeof(DEN_Hopper_Thief), nameof(DEN_Hopper_Thief.Attach))]
-        [HarmonyPostfix]
-        private static void AttachPostfix(DEN_Hopper_Thief __instance, GameEntity gameEntity) => HopperThief.AfterLocalAttach(__instance, gameEntity);
+        [HarmonyPrefix]
+        private static bool AttachPrefix(DEN_Hopper_Thief __instance, GameEntity gameEntity) => HopperThief.BeforeLocalAttach(__instance, gameEntity);
     }
 }

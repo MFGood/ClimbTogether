@@ -69,6 +69,32 @@ namespace ClimbTogether.Game.Interact
         private static void Postfix(ENV_ItemPrinter __instance) => WorldDevices.AfterPrinterCreate(__instance);
     }
 
+    [HarmonyPatch]
+    internal static class Patch_App_ItemPrinter_Finish
+    {
+        private static System.Reflection.MethodBase TargetMethod()
+        {
+            foreach (var t in typeof(App_ItemPrinter).GetNestedTypes(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public))
+                foreach (var m in t.GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.DeclaredOnly))
+                    if (m.Name.Contains("<OnPurchaseUpgrade>g__Finish")) return m;
+            return null;
+        }
+
+        private static bool Prepare() => TargetMethod() != null;
+
+        private static void Prefix(object __instance)
+        {
+            var tr = Traverse.Create(__instance);
+            WorldDevices.BeginPrint(tr.Field("<>4__this").GetValue<App_ItemPrinter>(), tr.Field("card").GetValue<App_ItemPrinter_Card>());
+        }
+
+        private static System.Exception Finalizer(System.Exception __exception)
+        {
+            WorldDevices.EndPrint();
+            return __exception;
+        }
+    }
+
     [HarmonyPatch(typeof(ENV_Barterer), nameof(ENV_Barterer.TryPurchase))]
     internal static class Patch_ENV_Barterer_TryPurchase
     {

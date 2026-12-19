@@ -96,8 +96,8 @@ namespace ClimbTogether.Game.Interact
     [NetMessage(MsgIds.InteractBase + 59, RateLimit = 10)]
     public struct PrinterPrint : INetMessage
     {
-        public NetId Id; public int Recipe; public int Item;
-        public void Write(BitWriter w) { Id.Write(w); w.WriteVarInt(Recipe); w.WriteVarInt(Item); }
-        public void Read(BitReader r) { Id = NetId.Read(r); Recipe = r.ReadVarInt(); Item = r.ReadVarInt(); }
+        public NetId Id; public int Recipe;
+        public void Write(BitWriter w) { Id.Write(w); w.WriteVarInt(Recipe); }
+        public void Read(BitReader r) { Id = NetId.Read(r); Recipe = r.ReadVarInt(); }
     }
 }

@@ -218,7 +218,7 @@ namespace ClimbTogether.Game.Interact
             if (p.Obj != null) { p.Obj.LocallyTaken = false; Replicator.Unregister(p.Obj); }
             if (!p.Dropped || p.Item == null || p.Item.inventory != null) return;
             var drop = DropObject(p.Item);
-            if (drop != null) AnnounceDrop(p.Item, drop);
+            if (drop != null && !EquipmentLockers.InLocker(drop.gameObject)) AnnounceDrop(p.Item, drop);
         }
 
         private static readonly System.Reflection.FieldInfo PouchesField = AccessTools.Field(typeof(Inventory), "pouches");
@@ -287,6 +287,7 @@ namespace ClimbTogether.Game.Interact
                 p.Dropped = true;
                 return;
             }
+            if (EquipmentLockers.KeepLocal(item, drop.gameObject)) return;
             AnnounceDrop(item, drop);
         }
 
@@ -312,6 +313,11 @@ namespace ClimbTogether.Game.Interact
         private static void WriteItemExtra(BitWriter w, string prefab, string json, Transform t, Vector3 vel)
         {
             w.WriteString(prefab ?? "", 128);
+            if (json != null && System.Text.Encoding.UTF8.GetByteCount(json) > ReplLimits.MaxExtraBytes - 512)
+            {
+                CtLog.Warn($"[Items] {prefab}: item data is {json.Length} chars, too big to share: announced without it");
+                json = "";
+            }
             w.WriteJson(json);
             ushort lvl = InteractScope.LevelFor(t);
             if (lvl != LevelSpace.NoLevel && LevelSpace.TryGetLevel(lvl, out var lt)) vel = lt.InverseTransformVector(vel);
@@ -353,6 +359,7 @@ namespace ClimbTogether.Game.Interact
                 io = UnityEngine.Object.Instantiate(asset, pos, rot, InteractScope.LevelParent(info.Level));
                 io.transform.localScale = asset.transform.localScale;
                 ApplyItemJson(io, prefab, json);
+                KillIfDead(io, prefab);
             }
             var ni = io.gameObject.AddComponent<NetItem>();
             ni.Setup();
@@ -382,6 +389,15 @@ namespace ClimbTogether.Game.Interact
                 }
             }
             catch (Exception e) { CtLog.Warn("[Items] item data for " + prefab + ": " + e.Message); }
+        }
+
+        private static void KillIfDead(Item_Object io, string prefab)
+        {
+            if (io.itemData == null || !io.itemData.GetBoolDataString("dead")) return;
+            var ge = io.GetComponent<GameEntity>();
+            if (ge == null || ge.dead) return;
+            try { ge.Kill("", new Damageable.DamageInfo { quiet = true }); }
+            catch (Exception e) { CtLog.Warn("[Items] dead " + prefab + ": " + e.Message); }
         }
 
         private static void ItemDespawn(GameObject go)
@@ -473,7 +489,8 @@ namespace ClimbTogether.Game.Interact
             {
                 var (go, frame, time, supp) = _adopt[i];
                 if (go == null) { _adopt.RemoveAt(i); continue; }
-                if ((go.GetComponent<Item_Object>() == null || Game.Entities.HopperThief.IsLiveThief(go)) && go.GetComponent<AIGameEntity>() != null) { _adopt.RemoveAt(i); continue; }
+                if (go.GetComponent<Item_Object>() == null && go.GetComponent<AIGameEntity>() != null) { _adopt.RemoveAt(i); continue; }
+                if (EquipmentLockers.SkipAdopt(go)) { _adopt.RemoveAt(i); continue; }
                 if (Time.frameCount <= frame) continue;
                 if (ArtifactAltar.IsLocalOnly(go)) { _adopt.RemoveAt(i); continue; }
                 if (go.GetComponent<NetAnchor>() != null) { _adopt.RemoveAt(i); continue; }
@@ -494,6 +511,12 @@ namespace ClimbTogether.Game.Interact
                 if (StaticIds.TryGet(go.transform, out var sid) && sid.IsStatic)
                 {
                     StaticObjects.RegisterStatic(go, sid);
+                    continue;
+                }
+                if (Game.Entities.HopperThief.IsLiveThief(go))
+                {
+                    if (supp) UnityEngine.Object.Destroy(go);
+                    else Game.Entities.HopperThief.AnnounceLanded(go);
                     continue;
                 }
                 if (Net.IsHost) AnnounceRuntime(go, NetConst.HostPeer);

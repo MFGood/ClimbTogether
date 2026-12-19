@@ -6,7 +6,7 @@ namespace ClimbTogether.Networking
     {
         public const int MaxSnapshotBody = NetConst.MaxUnreliablePayload - 32;
         public const int MaxStateBytes = 16 * 1024;
-        public const int MaxExtraBytes = 4 * 1024;
+        public const int MaxExtraBytes = 16 * 1024;
         public const int MaxBatchBody = 16 * 1024;
         public const int BatchFlushAt = 12 * 1024;
         public const int MaxChunk = Chunker.DefaultChunkSize;
