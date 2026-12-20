@@ -17,7 +17,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private static readonly System.Reflection.FieldInfo _centreLocator = AccessTools.Field(typeof(Inventory), "inventoryCenterLocator");
         private static readonly AccessTools.FieldRef<Inventory, float> MinDistance = AccessTools.FieldRefAccess<Inventory, float>("minDistance");
         private static readonly AccessTools.FieldRef<Inventory, float> MoveSpeed = AccessTools.FieldRefAccess<Inventory, float>("moveSpeed");
-        internal const float BagItemScale = 1.3f;
+        internal static float BagItemScale = 0.6f;
 
         private const float ShellRadius = 1.6f;
 
@@ -25,7 +25,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         internal static int Syncing;
 
         private Inventory _inv;
-        private PouchCircle _circle;
+        private PouchZone _zone;
         private readonly List<Item> _items = new List<Item>();
         private readonly Dictionary<Item, uint> _uidOf = new Dictionary<Item, uint>();
         private readonly Dictionary<uint, PendingPut> _puts = new Dictionary<uint, PendingPut>();
@@ -39,10 +39,10 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private bool _dirty = true;
         private float _nextCheck;
 
-        internal bool Ready => _circle != null && _inv != null;
+        internal bool Ready => _zone != null && _inv != null;
         internal IReadOnlyList<Item> Items => _items;
-        internal Vector3 CentreLocal => _circle != null ? _circle.Centre : Vector3.forward * ShellRadius;
-        internal string DescribeCircle() => _circle != null ? _circle.Describe() : "no circle";
+        internal Vector3 CentreLocal => _zone != null ? _zone.Centre : Vector3.forward * ShellRadius;
+        internal string DescribeZone() => _zone != null ? _zone.Describe() : "no zone";
 
         public override void Initialize(Perk p, bool firstTime)
         {
@@ -59,12 +59,12 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             if (!CoopPerkConfig.Enabled) { Teardown(); return; }
             var inv = Inventory.instance;
             if (inv == null || inv.bagHandler == null || inv.itemRoot == null) return;
-            if (_inv != inv || _circle == null || !_circle.Alive) { Teardown(); Build(inv); _dirty = true; }
-            if (_circle == null) return;
-            if (_circle.Capacity != EntangledStore.Capacity) _circle.Resize(EntangledStore.Capacity, Taken(inv));
+            if (_inv != inv || _zone == null || !_zone.Alive) { Teardown(); Build(inv); _dirty = true; }
+            if (_zone == null) return;
+            if (_zone.Capacity != EntangledStore.Capacity) _zone.Capacity = EntangledStore.Capacity;
             ProcessRemoved();
             ExpirePending();
-            if (!_dirty && Time.time >= _nextCheck) _dirty = true;
+            if (!_dirty && Time.time >= _nextCheck) { _dirty = true; _zone.RefreshHoles(); }
             if (_dirty && !Spectator.IsOutOfPlay(Player)) Rebuild();
         }
 
@@ -155,7 +155,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             if (drop != null)
             {
                 drop.transform.localScale = Vector3.one;
-                if (_circle != null) drop.transform.localPosition = _circle.PushOut(drop.transform.localPosition);
+                if (_zone != null) drop.transform.localPosition = _zone.PushOut(drop.transform.localPosition);
             }
             ApplyWeights();
             _inv?.CalculateEncumberance(false);
@@ -168,21 +168,12 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 var bh = inv.bagHandler;
                 Vector3 centreLocator = Vector3.forward * ShellRadius;
                 if (_centreLocator?.GetValue(inv) is Transform loc && loc != null) centreLocator = inv.itemRoot.InverseTransformPoint(loc.position);
-                _circle = new PouchCircle(inv.itemRoot, bh, centreLocator);
-                _circle.Resize(EntangledStore.Capacity, Taken(inv));
+                _zone = new PouchZone(inv.itemRoot, bh, centreLocator) { Capacity = EntangledStore.Capacity };
                 _inv = inv;
                 _onGone = OnMirrorGone;
-                CtLog.Info("[CoopPerks] Entangled Pouch circle added to the bag: " + _circle.Describe());
+                CtLog.Info("[CoopPerks] Entangled Pouch area added to the bag: " + _zone.Describe());
             }
             catch (Exception e) { CtLog.Warn("[CoopPerks] Entangled Pouch: " + e.Message); Teardown(); }
-        }
-
-        private static List<Vector3> Taken(Inventory inv)
-        {
-            var taken = new List<Vector3>();
-            var list = Pouches(inv);
-            if (list != null) foreach (var p in list) if (p?.pouchVisual != null) taken.Add(p.GetCorrectedPosition());
-            return taken;
         }
 
         private void Teardown()
@@ -192,14 +183,14 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             _uidOf.Clear();
             _pendingTok.Clear();
             _refusedShown.Clear();
-            _circle?.Destroy();
-            _circle = null; _inv = null;
+            _zone?.Destroy();
+            _zone = null; _inv = null;
         }
 
         internal bool CanAccept(Item item, out string why)
         {
             why = null;
-            if (item == null || _circle == null || !CoopPerkConfig.Enabled) { why = "no pouch"; return false; }
+            if (item == null || _zone == null || !CoopPerkConfig.Enabled) { why = "no pouch"; return false; }
             if (!item.pocketable || !item.pouchable) { why = "too large"; return false; }
             if (_items.Count >= EntangledStore.Capacity) { why = "the pouch is full"; return false; }
             why = EntangledStore.Refusal(item.prefabName, item);
@@ -208,8 +199,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
 
         internal void AfterPushApart(Inventory inv)
         {
-            if (inv != _inv || _circle == null) return;
-            _circle.Face();
+            if (inv != _inv || _zone == null) return;
             Arrange(inv);
             if (Syncing > 0 || Spectator.IsOutOfPlay(Player)) return;
             var vanilla = Pouches(inv);
@@ -220,12 +210,12 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 if (it == null || it.hasBeenDestroyed || _items.Contains(it)) continue;
                 var drop = it.GetDropObject(false);
                 if (drop == null || !drop.gameObject.activeSelf) continue;
-                if (!_circle.Inside(drop.transform.localPosition)) { _refusedShown.Remove(it); continue; }
+                if (!_zone.Inside(drop.transform.localPosition)) { _refusedShown.Remove(it); continue; }
                 bool pouched = false;
                 if (vanilla != null) foreach (var p in vanilla) if (p != null && p.pouchItems.Contains(it)) { pouched = true; break; }
                 if (pouched) continue;
                 if (CanAccept(it, out string why)) { StartPut(it); _refusedShown.Remove(it); continue; }
-                drop.transform.localPosition = _circle.PushOut(drop.transform.localPosition);
+                drop.transform.localPosition = _zone.PushOut(drop.transform.localPosition);
                 if (_refusedShown.Add(it)) Notices.Toast("Entangled Pouch: " + why + ".", NoticeKind.Error);
             }
         }
@@ -246,6 +236,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 if (!drop.gameObject.activeSelf) drop.gameObject.SetActive(true);
                 _arrange.Add(drop.transform);
             }
+            min = Mathf.Min(min, Mathf.Sqrt(_zone.Area / Mathf.Max(1, _zone.Capacity)) * 0.8f);
             for (int a = 0; a < _arrange.Count; a++)
                 for (int b = a + 1; b < _arrange.Count; b++)
                 {
@@ -253,7 +244,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                     var d = ta.localPosition - tb.localPosition;
                     float m = d.magnitude;
                     if (m >= min) continue;
-                    var push = (m > 1e-4f ? d / m : Vector3.Cross(_circle.Centre, Vector3.up).normalized) * (min - m) * speed * dt;
+                    var push = (m > 1e-4f ? d / m : Vector3.Cross(_zone.Centre, Vector3.up).normalized) * (min - m) * speed * dt;
                     ta.localPosition += push * 0.5f;
                     tb.localPosition -= push * 0.5f;
                 }
@@ -262,8 +253,8 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 var drop = it?.GetDropObject(false);
                 if (drop == null) continue;
                 var t = drop.transform;
-                t.localPosition = _circle.Contain(t.localPosition, PouchCircle.KeepInside);
-                t.localRotation = _circle.Facing(t.localPosition, it.upDirection);
+                t.localPosition = _zone.Contain(Vector3.MoveTowards(t.localPosition, _zone.Centre, min * 0.3f * dt), PouchZone.Inset);
+                t.localRotation = _zone.Facing(t.localPosition, it.upDirection);
                 t.localScale = Vector3.Lerp(t.localScale, Vector3.one * BagItemScale * Mathf.Max(0.01f, it.inventoryScale), dt * 6f);
             }
         }
@@ -315,7 +306,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             try { json = item.GetSaveInfo().data ?? ""; } catch (Exception e) { CtLog.Warn("[CoopPerks] pouch item json: " + e.Message); }
             uint token = _nextToken++;
             var putDrop = item.GetDropObject(false);
-            var disk = putDrop != null && _circle != null ? _circle.ToDisk(putDrop.transform.localPosition) : Vector2.zero;
+            var disk = putDrop != null && _zone != null ? _zone.ToDisk(putDrop.transform.localPosition) : Vector2.zero;
             _puts[token] = new PendingPut { Prefab = item.prefabName, Json = json, At = Time.unscaledTime, Item = item };
             _pendingTok[item] = token;
             _items.Add(item);
@@ -363,7 +354,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         {
             _dirty = false;
             _nextCheck = Time.time + 1f;
-            if (_circle == null || _inv == null) return;
+            if (_zone == null || _inv == null) return;
             var want = new List<EntangledEntry>();
             if (EntangledStore.HaveState)
                 foreach (var e in EntangledStore.View)
@@ -396,7 +387,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                     if (byUid.ContainsKey(e.Uid)) continue;
                     var item = MakeItem(e.Prefab, e.Json);
                     if (item == null) continue;
-                    _inv.AddItemToInventoryScreen(_circle.FromDisk(e.U, e.V), item, true, false, false);
+                    _inv.AddItemToInventoryScreen(_zone.FromDisk(e.U, e.V), item, true, false, false);
                     _uidOf[item] = e.Uid;
                     byUid[e.Uid] = item;
                     Hook(item);
@@ -455,7 +446,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             Syncing++;
             try
             {
-                var at = _circle != null ? _circle.PushOut(_circle.Centre) : new Vector3(0f, 0f, 1f);
+                var at = _zone != null ? _zone.PushOut(_zone.Centre) : new Vector3(0f, 0f, 1f);
                 inv.AddItemToInventoryScreen(at, item, true, false, true);
             }
             catch (Exception e) { CtLog.Warn("[CoopPerks] pouch return: " + e.Message); }
@@ -502,50 +493,59 @@ namespace ClimbTogether.Game.Economy.CoopPerks
 
         public override string GetCounterString()
         {
-            if (_circle == null) return "";
+            if (_zone == null) return "";
             return _items.Count + "/" + EntangledStore.Capacity;
         }
     }
 
-    internal sealed class PouchCircle
+    internal sealed class PouchZone
     {
         private const float ShellRadius = 1.6f;
         private const float BackRadius = 1.68f;
-        private const float SizePerBag = 0.22f;
-        private const float RimGap = 3f;
-        private const float SizeBoost = 3f;
-        internal const float KeepInside = 0.8f;
-        private const float PocketGap = 14f;
-
-        private static Sprite _sprite;
+        private const float RimGap = 0f;
+        private const float OuterGap = 0f;
+        private const float ArcFrom = -4f;
+        private const float ArcTo = 62f;
+        private const float HolePad = 0f;
+        private const float RimWidth = 0.45f;
+        private const float OuterRingAt = 0.993f;
+        internal const float Inset = 3f;
+        private const int TexWidth = 384;
 
         private readonly Transform _root;
         private readonly Bag_Handler _bag;
-        private readonly Vector3 _axis;
-        private readonly float _bagAngle;
+        private readonly Vector3 _axis, _right, _up;
+        private readonly float _bagAngle, _thIn, _thOut;
+        private readonly List<(Vector3 dir, float rho)> _holes = new List<(Vector3, float)>();
+        private readonly List<(Vector3 dir, float rho)> _scratch = new List<(Vector3, float)>();
         private readonly GameObject _go;
         private readonly SpriteRenderer _sr;
         private Material _mat;
-        private Vector3 _dir = Vector3.forward;
-        private float _angle;
-        private Vector3 _right = Vector3.right, _up = Vector3.up;
+        private Texture2D _tex;
+        private Sprite _sprite;
+        private string _holeKey;
 
-        internal int Capacity { get; private set; }
-        internal float Radius { get; private set; }
-        internal Vector3 Centre => _dir * ShellRadius;
+        internal int Capacity { get; set; } = 1;
+        internal Vector3 Centre { get; private set; }
+        internal float Area { get; private set; }
         internal bool Alive => _go != null;
 
-        internal PouchCircle(Transform root, Bag_Handler bag, Vector3 locator)
+        internal PouchZone(Transform root, Bag_Handler bag, Vector3 locator)
         {
             _root = root;
             _bag = bag;
             _axis = locator.sqrMagnitude > 1e-4f ? locator.normalized : Vector3.forward;
+            var camUp = bag.bagCamera != null ? root.InverseTransformDirection(bag.bagCamera.transform.up) : Vector3.up;
+            var right = Vector3.Cross(camUp, _axis);
+            _right = right.sqrMagnitude > 1e-6f ? right.normalized : Vector3.right;
+            _up = Vector3.Cross(_axis, _right).normalized;
             _bagAngle = BagAngle(root, bag, _axis);
-            _go = new GameObject("CT_EntangledPouchCircle");
+            _thIn = _bagAngle + RimGap;
+            _thOut = Mathf.Max(_thIn + 8f, OuterAngle(bag, _bagAngle) - OuterGap);
+            _go = new GameObject("CT_EntangledPouchZone");
             _go.layer = bag.backgroundCircle != null ? bag.backgroundCircle.gameObject.layer : root.gameObject.layer;
             _go.transform.SetParent(root, false);
             _sr = _go.AddComponent<SpriteRenderer>();
-            _sr.sprite = CircleSprite();
             var shader = Shader.Find("Sprites/Default");
             if (shader != null) { _mat = new Material(shader); _sr.sharedMaterial = _mat; }
             if (bag.backgroundCircle != null)
@@ -553,6 +553,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 _sr.sortingLayerID = bag.backgroundCircle.sortingLayerID;
                 _sr.sortingOrder = bag.backgroundCircle.sortingOrder;
             }
+            RefreshHoles();
         }
 
         private static float BagAngle(Transform root, Bag_Handler bag, Vector3 axis)
@@ -565,7 +566,26 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             return a > 5f && a < 80f ? a : 33f;
         }
 
-        internal string Describe() => $"capacity {Capacity}, radius {Radius:0.0} deg, bag {_bagAngle:0.0} deg, at {_angle:0} degrees, centre {Centre}";
+        private static float OuterAngle(Bag_Handler bag, float bagAngle)
+        {
+            var tr = bag.transform.Find("Inventory_Frame_Outer");
+            var sr = tr != null ? tr.GetComponent<SpriteRenderer>() : null;
+            if (sr == null || sr.sprite == null || bag.bagCamera == null) return bagAngle * 1.5f;
+            float dist = Vector3.Distance(bag.bagCamera.transform.position, tr.position);
+            float ring = OuterRingAt * sr.sprite.textureRect.width * 0.5f / Mathf.Max(1f, sr.sprite.pixelsPerUnit) * Mathf.Abs(tr.lossyScale.x);
+            float a = Mathf.Atan2(ring, dist) * Mathf.Rad2Deg;
+            return a > bagAngle + 5f && a < 85f ? a : bagAngle * 1.5f;
+        }
+
+        internal string Describe() => $"capacity {Capacity}, rings {_thIn:0.0}-{_thOut:0.0} deg, arc {ArcFrom:0}-{ArcTo:0} deg, holes {_holes.Count}, area {Area:0.000}, centre {Centre}";
+
+        private float Phi(Vector3 d) => Mathf.Atan2(Vector3.Dot(d, _up), Vector3.Dot(d, _right)) * Mathf.Rad2Deg;
+
+        private Vector3 Dir(float th, float ph)
+        {
+            float t = th * Mathf.Deg2Rad, p = ph * Mathf.Deg2Rad;
+            return (_axis * Mathf.Cos(t) + (_right * Mathf.Cos(p) + _up * Mathf.Sin(p)) * Mathf.Sin(t)).normalized;
+        }
 
         private static Vector3 Tilt(Vector3 from, Vector3 toward, float degrees)
         {
@@ -574,90 +594,79 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             return (Quaternion.AngleAxis(degrees, ax.normalized) * from).normalized;
         }
 
-        internal void Resize(int capacity, List<Vector3> taken)
+        private float SignedDist(Vector3 d)
         {
-            Capacity = Mathf.Max(1, capacity);
-            Radius = _bagAngle * SizePerBag * SizeBoost * Mathf.Sqrt(Capacity / 5f);
-            Place(taken);
-            var right = Vector3.Cross(Vector3.up, _dir);
-            if (right.sqrMagnitude < 1e-4f) right = Vector3.right;
-            _right = right.normalized;
-            _up = Vector3.Cross(_dir, _right).normalized;
-            Face();
+            float th = Vector3.Angle(d, _axis);
+            float sd = Mathf.Min(th - _thIn, _thOut - th);
+            float s = Mathf.Sin(th * Mathf.Deg2Rad);
+            float ph = Phi(d);
+            sd = Mathf.Min(sd, Mathf.Min(ph - ArcFrom, ArcTo - ph) * s);
+            foreach (var h in _holes) sd = Mathf.Min(sd, Vector3.Angle(d, h.dir) - h.rho);
+            return sd;
         }
 
-        private bool _placed;
-        private Vector3 _flat;
-        private float _extra;
-
-        private void Place(List<Vector3> taken)
+        private float ScreenSlack(Vector3 d)
         {
-            if (_placed)
-            {
-                _dir = Tilt(_axis, _axis + _flat, _bagAngle + Radius + RimGap + _extra);
-                return;
-            }
-            var want = new Vector3(Aspect(), 1f, 0f).normalized;
-            Vector3 best = Tilt(_axis, _axis + want, _bagAngle + Radius + RimGap);
-            Vector3 bestFlat = want;
-            float bestExtra = 0f, bestScore = float.MinValue;
-            _angle = 45f;
-            float big = _bagAngle * SizePerBag * SizeBoost * Mathf.Sqrt(11f / 5f);
-            foreach (float extra in new[] { 0f, 4f, 8f, 12f, 16f, 20f })
-                for (int a = 0; a < 360; a += 5)
-                {
-                    var flat = new Vector3(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad), 0f);
-                    var d = Tilt(_axis, _axis + flat, _bagAngle + Radius + RimGap + extra);
-                    var dBig = Tilt(_axis, _axis + flat, _bagAngle + big + RimGap + extra);
-                    float overlap = 0f;
-                    foreach (var t in taken) overlap = Mathf.Max(overlap, Radius + PocketGap - Vector3.Angle(d, t));
-                    float off = Mathf.Max(OffScreen(d, Radius), OffScreen(dBig, big) * 0.5f);
-                    float score = Vector3.Dot(flat, want) - extra * 0.01f - Mathf.Max(0f, overlap) * 0.2f - off * 20f;
-                    if (score > bestScore) { bestScore = score; best = d; bestFlat = flat; bestExtra = extra; _angle = a; }
-                }
-            _dir = best;
-            _flat = bestFlat;
-            _extra = bestExtra;
-            _placed = true;
-        }
-
-        private float Aspect() => _bag.bagCamera != null && _bag.bagCamera.aspect > 0.1f ? _bag.bagCamera.aspect : 16f / 9f;
-
-        private float OffScreen(Vector3 d, float radius)
-        {
-            float fov = _bag.bagCamera != null && _bag.bagCamera.fieldOfView > 1f ? _bag.bagCamera.fieldOfView : 88f;
-            float ty = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad), tx = ty * Aspect();
-            var fwd = _axis;
-            var right = Vector3.Cross(Vector3.up, fwd);
-            if (right.sqrMagnitude < 1e-4f) right = Vector3.right;
-            right.Normalize();
-            var up = Vector3.Cross(fwd, right).normalized;
-            var r2 = Vector3.Cross(Vector3.up, d);
-            if (r2.sqrMagnitude < 1e-4f) r2 = Vector3.right;
-            r2.Normalize();
-            var u2 = Vector3.Cross(d, r2).normalized;
-            float worst = 0f;
-            for (int k = 0; k < 8; k++)
-            {
-                float th = k * Mathf.PI / 4f;
-                var e = Tilt(d, d + r2 * Mathf.Cos(th) + u2 * Mathf.Sin(th), radius);
-                float z = Vector3.Dot(e, fwd);
-                if (z <= 0.01f) return 10f;
-                float vx = 0.5f + Vector3.Dot(e, right) / z / (2f * tx);
-                float vy = 0.5f + Vector3.Dot(e, up) / z / (2f * ty);
-                worst = Mathf.Max(worst, Mathf.Max(Mathf.Max(0.02f - vx, vx - 0.98f), Mathf.Max(0.04f - vy, vy - 0.97f)));
-                if (vx > 0.34f && vx < 0.66f) worst = Mathf.Max(worst, vy - 0.82f);
-            }
-            return Mathf.Max(0f, worst);
-        }
-
-        internal void Face()
-        {
-            if (_go == null) return;
             var cam = _bag.bagCamera;
-            _go.transform.localPosition = _dir * BackRadius;
-            _go.transform.localScale = Vector3.one * (2f * BackRadius * Mathf.Tan(Radius * Mathf.Deg2Rad));
-            if (cam != null) _go.transform.rotation = Quaternion.LookRotation(_go.transform.position - cam.transform.position, cam.transform.up);
+            if (cam == null) return 90f;
+            var vp = cam.WorldToViewportPoint(_root.TransformPoint(d * ShellRadius));
+            if (vp.z <= 0.01f) return -90f;
+            float fy = cam.fieldOfView, fx = fy * cam.aspect;
+            return Mathf.Min(Mathf.Min(vp.x - 0.02f, 0.98f - vp.x) * fx, Mathf.Min(vp.y - 0.04f, 0.97f - vp.y) * fy);
+        }
+
+        private Vector3 OnScreen(Vector3 d, float inset)
+        {
+            var cam = _bag.bagCamera;
+            if (cam == null) return d;
+            var vp = cam.WorldToViewportPoint(_root.TransformPoint(d * ShellRadius));
+            if (vp.z <= 0.01f) return Centre.normalized;
+            float my = inset / cam.fieldOfView, mx = my / Mathf.Max(0.1f, cam.aspect);
+            float x = Mathf.Clamp(vp.x, 0.02f + mx, 0.98f - mx), y = Mathf.Clamp(vp.y, 0.04f + my, 0.97f - my);
+            if (Mathf.Approximately(x, vp.x) && Mathf.Approximately(y, vp.y)) return d;
+            var local = _root.InverseTransformPoint(cam.ViewportToWorldPoint(new Vector3(x, y, vp.z)));
+            return local.sqrMagnitude > 1e-6f ? local.normalized : d;
+        }
+
+        internal Vector3 Contain(Vector3 local, float inset)
+        {
+            var d = local.sqrMagnitude > 1e-6f ? local.normalized : Centre.normalized;
+            for (int k = 0; k < 4; k++)
+            {
+                float th = Mathf.Clamp(Vector3.Angle(d, _axis), _thIn + inset, _thOut - inset);
+                float m = inset / Mathf.Max(0.2f, Mathf.Sin(th * Mathf.Deg2Rad));
+                float ph = Mathf.Clamp(Phi(d), ArcFrom + m, ArcTo - m);
+                d = Dir(th, ph);
+                foreach (var h in _holes)
+                    if (Vector3.Angle(d, h.dir) < h.rho + inset)
+                        d = Tilt(h.dir, Vector3.Angle(d, h.dir) < 0.01f ? h.dir + _up : d, h.rho + inset);
+                d = OnScreen(d, inset);
+            }
+            return d * ShellRadius;
+        }
+
+        internal bool Inside(Vector3 local) => local.sqrMagnitude > 1e-6f && SignedDist(local.normalized) > 1f && ScreenSlack(local.normalized) > 0f;
+
+        internal Vector3 PushOut(Vector3 local)
+        {
+            var d = local.sqrMagnitude > 1e-6f ? local.normalized : Centre.normalized;
+            return Dir(_bagAngle * 0.65f, Mathf.Clamp(Phi(d), ArcFrom, ArcTo)) * ShellRadius;
+        }
+
+        internal Vector2 ToDisk(Vector3 local)
+        {
+            if (local.sqrMagnitude < 1e-6f) return Vector2.zero;
+            var d = local.normalized;
+            float u = (Phi(d) - ArcFrom) / (ArcTo - ArcFrom) * 2f - 1f;
+            float v = (Vector3.Angle(d, _axis) - _thIn) / (_thOut - _thIn) * 2f - 1f;
+            return new Vector2(Mathf.Clamp(u, -1f, 1f), Mathf.Clamp(v, -1f, 1f));
+        }
+
+        internal Vector3 FromDisk(float u, float v)
+        {
+            float ph = Mathf.Lerp(ArcFrom, ArcTo, (Mathf.Clamp(u, -1f, 1f) + 1f) * 0.5f);
+            float th = Mathf.Lerp(_thIn, _thOut, (Mathf.Clamp(v, -1f, 1f) + 1f) * 0.5f);
+            return Contain(Dir(th, ph), Inset);
         }
 
         internal Quaternion Facing(Vector3 local, Vector3 itemUp)
@@ -665,80 +674,120 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             var eye = _bag.bagCamera != null ? _root.InverseTransformPoint(_bag.bagCamera.transform.position) : Vector3.zero;
             var camUp = _bag.bagCamera != null ? _root.InverseTransformDirection(_bag.bagCamera.transform.up) : Vector3.up;
             var look = local - eye + camUp * 0.5f;
-            if (look.sqrMagnitude < 1e-6f) look = _dir;
+            if (look.sqrMagnitude < 1e-6f) look = Centre;
             var up = Vector3.Lerp(camUp, Vector3.up, 0.5f);
             if (up.sqrMagnitude < 1e-6f) up = Vector3.up;
             var face = Quaternion.LookRotation(look, up);
             return itemUp.sqrMagnitude > 1e-6f ? face * Quaternion.LookRotation(itemUp) : face;
         }
 
-        internal Vector2 ToDisk(Vector3 local)
+        internal void RefreshHoles()
         {
-            if (local.sqrMagnitude < 1e-6f || Radius <= 0f) return Vector2.zero;
-            var d = local.normalized;
-            var flat = new Vector2(Vector3.Dot(d, _right), Vector3.Dot(d, _up));
-            if (flat.sqrMagnitude < 1e-8f) return Vector2.zero;
-            return flat.normalized * Mathf.Min(Vector3.Angle(d, _dir) / Radius, 1f);
+            _scratch.Clear();
+            var cam = _bag.bagCamera;
+            if (_bag.pouchRoot != null && cam != null)
+                foreach (var sr in _bag.pouchRoot.GetComponentsInChildren<SpriteRenderer>(false))
+                {
+                    if (sr == null || !sr.enabled || sr.sprite == null) continue;
+                    var to = sr.transform.position - cam.transform.position;
+                    float dist = to.magnitude;
+                    if (dist < 1e-3f) continue;
+                    var tr = sr.sprite.textureRect;
+                    float ext = Mathf.Max(tr.width * Mathf.Abs(sr.transform.lossyScale.x), tr.height * Mathf.Abs(sr.transform.lossyScale.y)) * 0.5f / Mathf.Max(1f, sr.sprite.pixelsPerUnit);
+                    float rho = Mathf.Atan2(ext, dist) * Mathf.Rad2Deg;
+                    if (rho > 30f) continue;
+                    _scratch.Add((_root.InverseTransformDirection(to).normalized, rho + HolePad));
+                }
+            var key = new System.Text.StringBuilder();
+            foreach (var h in _scratch) key.Append($"{h.dir.x:0.00},{h.dir.y:0.00},{h.dir.z:0.00},{h.rho:0.0};");
+            if (key.ToString() == _holeKey) return;
+            _holeKey = key.ToString();
+            _holes.Clear();
+            _holes.AddRange(_scratch);
+            Survey();
+            Paint();
         }
 
-        internal Vector3 FromDisk(float u, float v)
+        private void Survey()
         {
-            var flat = new Vector2(u, v);
-            float m = Mathf.Min(flat.magnitude, KeepInside);
-            if (m < 1e-4f) return Centre;
-            var o = _right * flat.x + _up * flat.y;
-            return Tilt(_dir, _dir + o.normalized, m * Radius) * ShellRadius;
+            const int nt = 24, np = 48;
+            float best = float.MinValue, area = 0f;
+            var bestDir = Dir((_thIn + _thOut) * 0.5f, (ArcFrom + ArcTo) * 0.5f);
+            float dt = (_thOut - _thIn) / nt, dp = (ArcTo - ArcFrom) / np;
+            for (int i = 0; i < nt; i++)
+                for (int j = 0; j < np; j++)
+                {
+                    float th = _thIn + (i + 0.5f) * dt, ph = ArcFrom + (j + 0.5f) * dp;
+                    var d = Dir(th, ph);
+                    float slack = Mathf.Min(SignedDist(d), ScreenSlack(d));
+                    if (slack <= 0f) continue;
+                    area += dt * Mathf.Deg2Rad * dp * Mathf.Deg2Rad * Mathf.Sin(th * Mathf.Deg2Rad);
+                    if (slack > best) { best = slack; bestDir = d; }
+                }
+            Area = area * ShellRadius * ShellRadius;
+            Centre = bestDir * ShellRadius;
         }
 
-        internal Vector3 Contain(Vector3 local, float frac)
+        private void Paint()
         {
-            var d = local.sqrMagnitude > 1e-6f ? local.normalized : _dir;
-            float lim = Radius * frac;
-            if (Vector3.Angle(d, _dir) > lim) d = Tilt(_dir, d, lim);
-            return d * ShellRadius;
-        }
-
-        internal bool Inside(Vector3 local) => local.sqrMagnitude > 1e-6f && Vector3.Angle(local, _dir) < Radius * 0.85f;
-
-        internal Vector3 PushOut(Vector3 local)
-        {
-            var toward = local.sqrMagnitude > 1e-6f ? local.normalized : _axis;
-            if (Vector3.Angle(toward, _dir) < 0.5f) toward = _axis;
-            var away = Tilt(_dir, toward, Radius + _bagAngle * 0.2f);
-            return away * ShellRadius;
+            var c = Centre.normalized;
+            var up = (_up - c * Vector3.Dot(_up, c)).normalized;
+            var right = Vector3.Cross(up, c).normalized;
+            float xmin = float.MaxValue, xmax = float.MinValue, ymin = float.MaxValue, ymax = float.MinValue;
+            const int n = 32;
+            for (int i = 0; i <= n; i++)
+                for (int j = 0; j <= n; j++)
+                {
+                    var d = Dir(Mathf.Lerp(_thIn - 1f, _thOut + 1f, i / (float)n), Mathf.Lerp(ArcFrom - 1f, ArcTo + 1f, j / (float)n));
+                    float z = Vector3.Dot(d, c);
+                    if (z < 0.05f) continue;
+                    var p = d * (BackRadius / z);
+                    float x = Vector3.Dot(p, right), y = Vector3.Dot(p, up);
+                    xmin = Mathf.Min(xmin, x); xmax = Mathf.Max(xmax, x); ymin = Mathf.Min(ymin, y); ymax = Mathf.Max(ymax, y);
+                }
+            float w = xmax - xmin, h = ymax - ymin;
+            if (w <= 1e-4f || h <= 1e-4f) return;
+            int tw = TexWidth, th = Mathf.Clamp(Mathf.RoundToInt(TexWidth * h / w), 32, 1024);
+            float pix = w / tw;
+            float pixDeg = pix / BackRadius * Mathf.Rad2Deg;
+            var fill = new Color(0.36f, 0.12f, 0.55f, 0.16f);
+            var rim = new Color(0.62f, 0.40f, 0.80f, 0.55f);
+            var px = new Color[tw * th];
+            var origin = c * BackRadius;
+            for (int y = 0; y < th; y++)
+                for (int x = 0; x < tw; x++)
+                {
+                    var p = origin + right * (xmin + (x + 0.5f) * pix) + up * (ymin + (y + 0.5f) * pix);
+                    float sd = SignedDist(p.normalized);
+                    float inside = Mathf.Clamp01(sd / pixDeg + 0.5f);
+                    if (inside <= 0f) { px[y * tw + x] = Color.clear; continue; }
+                    float ring = Mathf.Clamp01(1f - Mathf.Abs(sd - RimWidth * 0.5f) / (RimWidth * 0.5f + pixDeg * 0.5f));
+                    var col = Color.Lerp(fill, rim, ring);
+                    col.a *= inside;
+                    px[y * tw + x] = col;
+                }
+            if (_tex == null || _tex.width != tw || _tex.height != th)
+            {
+                if (_tex != null) UnityEngine.Object.Destroy(_tex);
+                _tex = new Texture2D(tw, th, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "CT_EntangledPouchZone" };
+            }
+            _tex.SetPixels(px);
+            _tex.Apply(false, false);
+            if (_sprite != null) UnityEngine.Object.Destroy(_sprite);
+            _sprite = Sprite.Create(_tex, new Rect(0, 0, tw, th), new Vector2(0.5f, 0.5f), tw / w);
+            _sprite.name = "CT_EntangledPouchZone";
+            _sr.sprite = _sprite;
+            _go.transform.localPosition = origin + right * ((xmin + xmax) * 0.5f) + up * ((ymin + ymax) * 0.5f);
+            _go.transform.localRotation = Quaternion.LookRotation(c, up);
+            _go.transform.localScale = Vector3.one;
         }
 
         internal void Destroy()
         {
             if (_go != null) UnityEngine.Object.Destroy(_go);
             if (_mat != null) UnityEngine.Object.Destroy(_mat);
-        }
-
-        private static Sprite CircleSprite()
-        {
-            if (_sprite != null) return _sprite;
-            const int n = 256;
-            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "CT_EntangledPouchCircle" };
-            var fill = new Color(0.36f, 0.12f, 0.55f, 0.16f);
-            var rim = new Color(0.62f, 0.40f, 0.80f, 0.55f);
-            var px = new Color[n * n];
-            float c = (n - 1) * 0.5f, r = n * 0.5f - 2f;
-            for (int y = 0; y < n; y++)
-                for (int x = 0; x < n; x++)
-                {
-                    float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c));
-                    float inside = Mathf.Clamp01(r - d + 0.5f);
-                    float ring = Mathf.Clamp01(1f - Mathf.Abs(d - (r - 1.5f)) / 1.5f);
-                    var col = Color.Lerp(fill, rim, ring);
-                    col.a *= inside;
-                    px[y * n + x] = col;
-                }
-            tex.SetPixels(px);
-            tex.Apply(false, true);
-            _sprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), n);
-            _sprite.name = "CT_EntangledPouchCircle";
-            UnityEngine.Object.DontDestroyOnLoad(tex);
-            return _sprite;
+            if (_sprite != null) UnityEngine.Object.Destroy(_sprite);
+            if (_tex != null) UnityEngine.Object.Destroy(_tex);
         }
     }
 

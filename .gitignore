@@ -5,4 +5,4 @@ obj/
 .claude/
 dist/
 sdk/
-neko_model/
+raw_models/
