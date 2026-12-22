@@ -80,7 +80,7 @@ Co-op perks have been added to the game. They can be turned off before the run s
 ## Character models
 The mod lets you pick your own 3D avatar. Avatars have full animations for interactions (for example walking, jumping, reloading and so on) and show the item in your hand.
 
-- The mod comes with three characters: **Neko** (the default), **Soach** (the trader beetle from the Bazaar) and **Miku**. They are installed together with the mod; their files are in the [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) folder of the repository.
+- The mod comes with four characters: **Neko** (the default), **Soach** (the trader beetle from the Bazaar), **Miku** and **Gordon Freeman**. They are installed together with the mod; their files are in the [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) folder of the repository.
 - Pick a character in the **CHARACTERS** tab of the multiplayer menu. Other players see it only if they have the same character installed
 - To add a character by hand, copy its folder (for example `models/neko`) into `BepInEx/plugins/<mod folder>/characters/`, next to `ClimbTogether.dll`.
 - How to make your own character: [models/README.md](https://github.com/cutekitek/ClimbTogether/tree/main/models/README.md)
@@ -205,7 +205,7 @@ ClimbTogether - это мультиплеерный мод для White Knuckle.
 ## Модели персонажей
 Мод предоставляет возможность выбрать своего 3d аватара. Для них реализованы полноценные анимации взаимодействия(например ходьба, прыжок, перезарядка и тд) а также отображение предметов в руке.
 
-- В мод входят три персонажа: **Neko** (по умолчанию), **Soach** (жук-торговец из bazaar) и **Miku**. Они устанавливаются вместе с модом; их файлы лежат в папке [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) репозитория.
+- В мод входят четыре персонажа: **Neko** (по умолчанию), **Soach** (жук-торговец из bazaar), **Miku** и **Gordon Freeman**. Они устанавливаются вместе с модом; их файлы лежат в папке [models](https://github.com/cutekitek/ClimbTogether/tree/main/models) репозитория.
 - Персонаж выбирается во вкладке **CHARACTERS** меню мультиплеера. Другие игроки видят его, только если у них установлен тот же персонаж
 - Чтобы добавить персонажа вручную, скопируйте его папку (например `models/neko`) в `BepInEx/plugins/<папка мода>/characters/`, рядом с `ClimbTogether.dll`.
 - Как сделать своего персонажа: [models/README_RU.md](https://github.com/cutekitek/ClimbTogether/tree/main/models/README_RU.md)

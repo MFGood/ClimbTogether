@@ -16,6 +16,7 @@ have the same character installed; otherwise they see Neko, the default characte
 | `neko` | Neko | Humanoid | small character with elastic arms; shown when a player has not picked a character |
 | `soach` | Soach | Generic | the trader beetle from the game, three-segment arms |
 | `miku` | Miku | Humanoid | Mixamo rig with idle, walk, sprint, crouch, jump, air and landing animations |
+| `gordon` | Gordon Freeman | Humanoid | Valve biped rig |
 
 ## Installing a character
 

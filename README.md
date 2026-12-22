@@ -81,7 +81,7 @@ Co-op perks have been added to the game. They can be turned off before the run s
 ## Character models
 The mod lets you pick your own 3D avatar. Avatars have full animations for interactions (for example walking, jumping, reloading and so on) and show the item in your hand.
 
-- The mod comes with three characters: **Neko** (the default), **Soach** (the trader beetle from the Bazaar) and **Miku**. They are installed together with the mod; their files are in the [models](models) folder of the repository.
+- The mod comes with four characters: **Neko** (the default), **Soach** (the trader beetle from the Bazaar), **Miku** and **Gordon Freeman**. They are installed together with the mod; their files are in the [models](models) folder of the repository.
 - Pick a character in the **CHARACTERS** tab of the multiplayer menu. Other players see it only if they have the same character installed
 - To add a character by hand, copy its folder (for example `models/neko`) into `BepInEx/plugins/<mod folder>/characters/`, next to `ClimbTogether.dll`.
 - How to make your own character: [models/README.md](models/README.md)
