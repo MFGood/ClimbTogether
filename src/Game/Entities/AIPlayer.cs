@@ -11,6 +11,9 @@ namespace ClimbTogether.Game.Entities
     {
         private static readonly Dictionary<Type, Func<object, Component>> _selfResolvers = new Dictionary<Type, Func<object, Component>>();
 
+        private static readonly AccessTools.FieldRef<Barnacle_Tongue_Core, Barnacle_Tongue_Interface_Module_Basic> TongueInterface =
+            GameReflection.Ref<Barnacle_Tongue_Core, Barnacle_Tongue_Interface_Module_Basic>("barnacleInterface");
+
         private static readonly Dictionary<byte, (Vector3 last, Vector3 vel)> _vel = new Dictionary<byte, (Vector3, Vector3)>();
 
         public static GameEntity Vanilla() => ENT_Player.GetPlayer();
@@ -133,18 +136,8 @@ namespace ClimbTogether.Game.Entities
 
         private static Func<object, Component> BuildResolver(Type t)
         {
-            if (typeof(Barnacle_Tongue_Core).IsAssignableFrom(t))
-            {
-                var fi = AccessTools.Field(typeof(Barnacle_Tongue_Core), "barnacleInterface");
-                if (fi != null)
-                    return o =>
-                    {
-                        var bi = fi.GetValue(o);
-                        if (bi == null) return null;
-                        var m = AccessTools.Method(bi.GetType(), "GetBarnacle");
-                        return m?.Invoke(bi, null) as Component;
-                    };
-            }
+            if (typeof(Barnacle_Tongue_Core).IsAssignableFrom(t) && TongueInterface != null)
+                return o => TongueInterface((Barnacle_Tongue_Core)o)?.GetBarnacle();
             string[] names = { "denizen", "ent", "entity", "owner", "attackModule" };
             foreach (var n in names)
             {

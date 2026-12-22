@@ -11,7 +11,10 @@ namespace ClimbTogether.Game.Entities
         public const float SendHz = 6f;
         public const int ChunkBudget = 900;
         public const int MaxRizzlers = 24;
-        public static int SnapshotsSent, ChunksSent, ChunksApplied, BallsCreated, BallsDestroyed, RizzlersSpawned;
+        public const int MaxRemoved = 64;
+        public const float FullSeconds = 1f;
+        public const float NearMeters = 80f;
+        public static int SnapshotsSent, DeltasSent, ChunksSent, ChunksApplied, BallsCreated, BallsDestroyed, RizzlersSpawned;
 
         internal static readonly AccessTools.FieldRef<DEN_Pseudopod, FX_MetaballSystem> SystemOf = AccessTools.FieldRefAccess<DEN_Pseudopod, FX_MetaballSystem>("system");
         private static readonly System.Reflection.FieldInfo BallIdField = AccessTools.Field(typeof(FX_MetaballManager.Ball), "id");
@@ -35,7 +38,7 @@ namespace ClimbTogether.Game.Entities
 
         public static string Describe()
         {
-            var sb = new System.Text.StringBuilder($"pseudopod snapshots sent {SnapshotsSent} chunks {ChunksSent}, applied {ChunksApplied}, balls +{BallsCreated}/-{BallsDestroyed}, rizzlers {RizzlersSpawned}");
+            var sb = new System.Text.StringBuilder($"pseudopod snapshots sent {SnapshotsSent} deltas {DeltasSent} chunks {ChunksSent}, applied {ChunksApplied}, balls +{BallsCreated}/-{BallsDestroyed}, rizzlers {RizzlersSpawned}");
             foreach (var n in EntityNet.All) if (n is PseudopodNet p) sb.Append(" | ").Append(p.Describe());
             return sb.ToString();
         }
@@ -63,6 +66,8 @@ namespace ClimbTogether.Game.Entities
         public NetId Id;
         public ushort Seq;
         public byte Chunk, Chunks;
+        public bool Full;
+        public List<int> Removed;
         public List<PseudopodNode> Nodes;
         public List<PseudopodRizzler> Rizzlers;
 
@@ -72,6 +77,10 @@ namespace ClimbTogether.Game.Entities
             w.WriteUShort(Seq);
             w.WriteByte(Chunk);
             w.WriteByte(Chunks);
+            w.WriteBool(Full);
+            int g = Removed?.Count ?? 0;
+            w.WriteVarUInt((uint)g);
+            for (int i = 0; i < g; i++) w.WriteVarUInt((uint)Mathf.Max(0, Removed[i]));
             int n = Nodes?.Count ?? 0;
             w.WriteVarUInt((uint)n);
             for (int i = 0; i < n; i++)
@@ -100,6 +109,11 @@ namespace ClimbTogether.Game.Entities
             Seq = r.ReadUShort();
             Chunk = r.ReadByte();
             Chunks = r.ReadByte();
+            Full = r.ReadBool();
+            uint g = r.ReadVarUInt();
+            if (g > PseudopodSync.MaxRemoved) { r.MarkOverflow(); return; }
+            Removed = new List<int>((int)g);
+            for (uint i = 0; i < g && !r.Overflow; i++) Removed.Add((int)r.ReadVarUInt());
             uint n = r.ReadVarUInt();
             if (n > 512) { r.MarkOverflow(); return; }
             Nodes = new List<PseudopodNode>((int)n);
@@ -128,7 +142,7 @@ namespace ClimbTogether.Game.Entities
     public class PseudopodNet : EntityNet
     {
         private const int NodeBytes = 9;
-        private const float Smoothing = 12f, LostAfter = 1.5f;
+        private const float Smoothing = 12f, LostAfter = 3f;
 
         private sealed class ClientNode
         {
@@ -136,7 +150,6 @@ namespace ClimbTogether.Game.Entities
             public Vector3 Cur, Tgt;
             public float CurR, TgtR;
             public ushort Seq;
-            public float Seen;
             public bool Dying, Own;
         }
 
@@ -147,14 +160,18 @@ namespace ClimbTogether.Game.Entities
             public Quaternion Rot;
             public float Scale;
             public ushort Seq;
-            public float Seen;
         }
 
         private DEN_Pseudopod _pp;
-        private float _nextSend;
+        private float _nextSend, _nextFull;
         private ushort _seq;
         private readonly List<PseudopodNode> _nodes = new List<PseudopodNode>();
         private readonly List<PseudopodRizzler> _rizzlers = new List<PseudopodRizzler>();
+        private readonly Dictionary<int, PseudopodNode> _sentNodes = new Dictionary<int, PseudopodNode>();
+        private readonly Dictionary<int, PseudopodRizzler> _sentRizzlers = new Dictionary<int, PseudopodRizzler>();
+        private readonly HashSet<int> _alive = new HashSet<int>();
+        private readonly List<int> _removed = new List<int>();
+        private readonly List<byte> _near = new List<byte>();
         private readonly Stack<DEN_Pseudopod.Node> _walk = new Stack<DEN_Pseudopod.Node>();
 
         private readonly Dictionary<int, ClientNode> _client = new Dictionary<int, ClientNode>();
@@ -162,6 +179,7 @@ namespace ClimbTogether.Game.Entities
         private bool _adopted;
         private ushort _recvSeq;
         private int _recvMask, _recvNeed;
+        private float _lastRecv;
         private readonly List<int> _gone = new List<int>();
 
         public override bool AlwaysRelevant => true;
@@ -174,7 +192,7 @@ namespace ClimbTogether.Game.Entities
             if (_pp == null || !Net.Active || !Net.IsHost || !IsRegistered || !HasAuthority) return;
             if (Time.unscaledTime < _nextSend) return;
             _nextSend = Time.unscaledTime + 1f / PseudopodSync.SendHz;
-            if (!_pp.isActiveAndEnabled || !_pp.active) return;
+            if (!_pp.isActiveAndEnabled || !_pp.active || Net.Peers.Count < 2) { _nextFull = 0f; return; }
             try { SendSnapshot(); }
             catch (Exception e) { CtLog.Debug($"[Entities] pseudopod snapshot {name}: {e.Message}"); }
         }
@@ -206,21 +224,75 @@ namespace ClimbTogether.Game.Entities
                 }
                 if (node.childNodes != null) foreach (var c in node.childNodes) if (c != null) _walk.Push(c);
             }
-            int perChunk = Mathf.Max(1, ChunkBudgetFor(_rizzlers.Count) / NodeBytes);
+            bool full = Time.unscaledTime >= _nextFull;
+            if (full)
+            {
+                _nextFull = Time.unscaledTime + PseudopodSync.FullSeconds;
+                _sentNodes.Clear(); _sentRizzlers.Clear(); _removed.Clear();
+            }
+            else
+            {
+                FindNearPeers(root);
+                if (_near.Count == 0) return;
+                KeepChanges();
+                if (_nodes.Count + _rizzlers.Count + _removed.Count == 0) return;
+            }
+            foreach (var x in _nodes) _sentNodes[x.Id] = x;
+            foreach (var z in _rizzlers) _sentRizzlers[z.NodeId] = z;
+            SendChunks(full);
+        }
+
+        private void FindNearPeers(Transform root)
+        {
+            _near.Clear();
+            var peers = Net.Peers;
+            for (int i = 0; i < peers.Count; i++)
+            {
+                byte id = peers[i].Id;
+                if (id == Net.LocalPeer) continue;
+                var p = PlayerRegistry.Get(id);
+                if (p == null || (p.TargetObject == null && p.Position == Vector3.zero) || IsNear(root, p.Position)) _near.Add(id);
+            }
+        }
+
+        private bool IsNear(Transform root, Vector3 world)
+        {
+            const float r2 = PseudopodSync.NearMeters * PseudopodSync.NearMeters;
+            if ((root.position - world).sqrMagnitude <= r2) return true;
+            foreach (var x in _nodes) if ((root.TransformPoint(x.Local) - world).sqrMagnitude <= r2) return true;
+            return false;
+        }
+
+        private void KeepChanges()
+        {
+            _alive.Clear(); _removed.Clear();
+            foreach (var x in _nodes) _alive.Add(x.Id);
+            foreach (var id in _sentNodes.Keys) if (!_alive.Contains(id) && _removed.Count < PseudopodSync.MaxRemoved) _removed.Add(id);
+            foreach (var id in _removed) { _sentNodes.Remove(id); _sentRizzlers.Remove(id); }
+            _nodes.RemoveAll(x => _sentNodes.TryGetValue(x.Id, out var s) && (s.Local - x.Local).sqrMagnitude < 0.0004f && Mathf.Abs(s.Radius - x.Radius) < 0.02f);
+            _rizzlers.RemoveAll(z => _sentRizzlers.TryGetValue(z.NodeId, out var s) && s.Prefab == z.Prefab && (s.Local - z.Local).sqrMagnitude < 0.0004f
+                && Quaternion.Angle(s.Rot, z.Rot) < 2f && Mathf.Abs(s.Scale - z.Scale) < 0.02f);
+        }
+
+        private void SendChunks(bool full)
+        {
+            int perChunk = Mathf.Max(1, (ChunkBudgetFor(_rizzlers.Count) - _removed.Count * 3) / NodeBytes);
             int chunks = Mathf.Clamp((_nodes.Count + perChunk - 1) / perChunk, 1, 255);
             _seq++;
             for (int c = 0; c < chunks; c++)
             {
                 int from = c * perChunk, count = Mathf.Min(perChunk, _nodes.Count - from);
-                Net.Send(new PseudopodNodesMsg
+                var msg = new PseudopodNodesMsg
                 {
-                    Id = Id, Seq = _seq, Chunk = (byte)c, Chunks = (byte)chunks,
-                    Nodes = count > 0 ? _nodes.GetRange(from, count) : new List<PseudopodNode>(),
-                    Rizzlers = c == 0 ? new List<PseudopodRizzler>(_rizzlers) : new List<PseudopodRizzler>(),
-                }, Target.Others, Delivery.Unreliable);
-                PseudopodSync.ChunksSent++;
+                    Id = Id, Seq = _seq, Chunk = (byte)c, Chunks = (byte)chunks, Full = full,
+                    Removed = c == 0 ? new List<int>(_removed) : null,
+                    Nodes = count > 0 ? _nodes.GetRange(from, count) : null,
+                    Rizzlers = c == 0 ? new List<PseudopodRizzler>(_rizzlers) : null,
+                };
+                if (full) { Net.Send(msg, Target.Others, Delivery.Unreliable); PseudopodSync.ChunksSent++; continue; }
+                foreach (var peer in _near) { Net.Send(msg, Target.ToPeer(peer), Delivery.Unreliable); PseudopodSync.ChunksSent++; }
             }
-            PseudopodSync.SnapshotsSent++;
+            if (full) PseudopodSync.SnapshotsSent++; else PseudopodSync.DeltasSent++;
         }
 
         private static int ChunkBudgetFor(int rizzlers) => PseudopodSync.ChunkBudget - rizzlers * 20;
@@ -239,14 +311,20 @@ namespace ClimbTogether.Game.Entities
             if (_pp == null || HasAuthority) return;
             var sys = PseudopodSync.SystemOf(_pp);
             if (sys == null || !Adopt(sys)) return;
-            float now = Time.unscaledTime;
             if (m.Seq != _recvSeq)
             {
                 short d = (short)(m.Seq - _recvSeq);
                 if (d < 0 && d > -64) return;
-                _recvSeq = m.Seq; _recvMask = 0; _recvNeed = Mathf.Min((int)m.Chunks, 31);
+                _recvSeq = m.Seq; _recvMask = 0; _recvNeed = m.Full ? Mathf.Min((int)m.Chunks, 31) : 0;
             }
+            _lastRecv = Time.unscaledTime;
             if (m.Chunk < 31) _recvMask |= 1 << m.Chunk;
+            if (m.Removed != null)
+                foreach (var id in m.Removed)
+                {
+                    if (_client.TryGetValue(id, out var old)) old.Dying = true;
+                    DropRizzler(id);
+                }
             if (m.Nodes != null)
                 foreach (var x in m.Nodes)
                 {
@@ -258,12 +336,12 @@ namespace ClimbTogether.Game.Entities
                         cn = new ClientNode { Ball = ball, Cur = x.Local, CurR = 0f, Own = true };
                         _client[x.Id] = cn;
                     }
-                    cn.Tgt = x.Local; cn.TgtR = x.Radius; cn.Seq = m.Seq; cn.Seen = now; cn.Dying = false;
+                    cn.Tgt = x.Local; cn.TgtR = x.Radius; cn.Seq = m.Seq; cn.Dying = false;
                 }
             if (m.Chunk == 0 && m.Rizzlers != null)
             {
-                foreach (var z in m.Rizzlers) UpsertRizzler(z, m.Seq, now);
-                foreach (var kv in _clientRizzlers) if (kv.Value.Seq != m.Seq) _gone.Add(kv.Key);
+                foreach (var z in m.Rizzlers) UpsertRizzler(z, m.Seq);
+                if (m.Full) foreach (var kv in _clientRizzlers) if (kv.Value.Seq != m.Seq) _gone.Add(kv.Key);
                 foreach (var id in _gone) DropRizzler(id);
                 _gone.Clear();
             }
@@ -287,7 +365,7 @@ namespace ClimbTogether.Game.Entities
                     var def = FX_MetaballManager.BallDef(sys.system, node.metaball);
                     var world = def.transform != null ? def.transform.TransformPoint(def.pos) : def.pos;
                     var local = root.InverseTransformPoint(world);
-                    _client[node.id] = new ClientNode { Ball = node.metaball, Cur = local, Tgt = local, CurR = def.radius, TgtR = def.radius, Seen = Time.unscaledTime };
+                    _client[node.id] = new ClientNode { Ball = node.metaball, Cur = local, Tgt = local, CurR = def.radius, TgtR = def.radius };
                 }
                 if (node.childNodes != null) foreach (var c in node.childNodes) if (c != null) _walk.Push(c);
             }
@@ -295,7 +373,7 @@ namespace ClimbTogether.Game.Entities
             return true;
         }
 
-        private void UpsertRizzler(PseudopodRizzler z, ushort seq, float now)
+        private void UpsertRizzler(PseudopodRizzler z, ushort seq)
         {
             if (!_clientRizzlers.TryGetValue(z.NodeId, out var cr))
             {
@@ -317,7 +395,7 @@ namespace ClimbTogether.Game.Entities
                 _clientRizzlers[z.NodeId] = cr;
                 PseudopodSync.RizzlersSpawned++;
             }
-            cr.Tgt = z.Local; cr.Rot = z.Rot; cr.Scale = z.Scale; cr.Seq = seq; cr.Seen = now;
+            cr.Tgt = z.Local; cr.Rot = z.Rot; cr.Scale = z.Scale; cr.Seq = seq;
         }
 
         private void DropRizzler(int nodeId)
@@ -339,11 +417,12 @@ namespace ClimbTogether.Game.Entities
             var sys = PseudopodSync.SystemOf(_pp);
             if (sys == null) return;
             var root = _pp.transform;
-            float dt = Time.deltaTime, k = 1f - Mathf.Exp(-Smoothing * dt), now = Time.unscaledTime;
+            float dt = Time.deltaTime, k = 1f - Mathf.Exp(-Smoothing * dt);
+            bool lost = Time.unscaledTime - _lastRecv > LostAfter;
             foreach (var kv in _client)
             {
                 var cn = kv.Value;
-                if (now - cn.Seen > LostAfter) cn.Dying = true;
+                if (lost) cn.Dying = true;
                 if (cn.Dying) cn.TgtR = 0f;
                 cn.Cur = Vector3.Lerp(cn.Cur, cn.Tgt, k);
                 cn.CurR = Mathf.Lerp(cn.CurR, cn.TgtR, k);
@@ -361,8 +440,7 @@ namespace ClimbTogether.Game.Entities
             foreach (var kv in _clientRizzlers)
             {
                 var cr = kv.Value;
-                if (cr.Go == null) { _gone.Add(kv.Key); continue; }
-                if (now - cr.Seen > LostAfter) { _gone.Add(kv.Key); continue; }
+                if (lost || cr.Go == null) { _gone.Add(kv.Key); continue; }
                 var t = cr.Go.transform;
                 t.position = Vector3.Lerp(t.position, root.TransformPoint(cr.Tgt), k);
                 t.rotation = Quaternion.Slerp(t.rotation, root.rotation * cr.Rot, k);

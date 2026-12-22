@@ -65,6 +65,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             ProcessRemoved();
             ExpirePending();
             if (!_dirty && Time.time >= _nextCheck) { _dirty = true; _zone.RefreshHoles(); }
+            _zone.TickPaint(Inventory.IsShowingInventory());
             if (_dirty && !Spectator.IsOutOfPlay(Player)) Rebuild();
         }
 
@@ -525,6 +526,19 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private Sprite _sprite;
         private string _holeKey;
 
+        private sealed class PaintJob
+        {
+            public Vector3 Centre, Right, Up;
+            public float XMin, XMax, YMin, YMax, Pix, PixDeg;
+            public int Width, Height, Row;
+            public Color32[] Pixels;
+        }
+
+        private const double OpenPaintMs = 4.0, HiddenPaintMs = 1.0;
+        private static readonly Color Fill = new Color(0.36f, 0.12f, 0.55f, 0.16f), Rim = new Color(0.62f, 0.40f, 0.80f, 0.55f);
+        private readonly System.Diagnostics.Stopwatch _paintClock = new System.Diagnostics.Stopwatch();
+        private PaintJob _job;
+
         internal int Capacity { get; set; } = 1;
         internal Vector3 Centre { get; private set; }
         internal float Area { get; private set; }
@@ -683,6 +697,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
 
         internal void RefreshHoles()
         {
+            if (_holeKey != null && _bag.pouchRoot != null && !_bag.pouchRoot.gameObject.activeInHierarchy) return;
             _scratch.Clear();
             var cam = _bag.bagCamera;
             if (_bag.pouchRoot != null && cam != null)
@@ -705,7 +720,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             _holes.Clear();
             _holes.AddRange(_scratch);
             Survey();
-            Paint();
+            PlanPaint();
         }
 
         private void Survey()
@@ -728,8 +743,9 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             Centre = bestDir * ShellRadius;
         }
 
-        private void Paint()
+        private void PlanPaint()
         {
+            _job = null;
             var c = Centre.normalized;
             var up = (_up - c * Vector3.Dot(_up, c)).normalized;
             var right = Vector3.Cross(up, c).normalized;
@@ -749,36 +765,59 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             if (w <= 1e-4f || h <= 1e-4f) return;
             int tw = TexWidth, th = Mathf.Clamp(Mathf.RoundToInt(TexWidth * h / w), 32, 1024);
             float pix = w / tw;
-            float pixDeg = pix / BackRadius * Mathf.Rad2Deg;
-            var fill = new Color(0.36f, 0.12f, 0.55f, 0.16f);
-            var rim = new Color(0.62f, 0.40f, 0.80f, 0.55f);
-            var px = new Color[tw * th];
-            var origin = c * BackRadius;
-            for (int y = 0; y < th; y++)
-                for (int x = 0; x < tw; x++)
-                {
-                    var p = origin + right * (xmin + (x + 0.5f) * pix) + up * (ymin + (y + 0.5f) * pix);
-                    float sd = SignedDist(p.normalized);
-                    float inside = Mathf.Clamp01(sd / pixDeg + 0.5f);
-                    if (inside <= 0f) { px[y * tw + x] = Color.clear; continue; }
-                    float ring = Mathf.Clamp01(1f - Mathf.Abs(sd - RimWidth * 0.5f) / (RimWidth * 0.5f + pixDeg * 0.5f));
-                    var col = Color.Lerp(fill, rim, ring);
-                    col.a *= inside;
-                    px[y * tw + x] = col;
-                }
+            _job = new PaintJob
+            {
+                Centre = c, Right = right, Up = up, XMin = xmin, XMax = xmax, YMin = ymin, YMax = ymax,
+                Pix = pix, PixDeg = pix / BackRadius * Mathf.Rad2Deg, Width = tw, Height = th,
+            };
+        }
+
+        internal void TickPaint(bool open)
+        {
+            if (_job == null) return;
+            double budget = open ? OpenPaintMs : _sprite == null ? HiddenPaintMs : 0.0;
+            if (budget <= 0.0) return;
+            _job.Pixels ??= new Color32[_job.Width * _job.Height];
+            _paintClock.Restart();
+            do PaintRow(_job, _job.Row++);
+            while (_job.Row < _job.Height && _paintClock.Elapsed.TotalMilliseconds < budget);
+            if (_job.Row < _job.Height) return;
+            var done = _job;
+            _job = null;
+            FinishPaint(done);
+        }
+
+        private void PaintRow(PaintJob j, int y)
+        {
+            var start = j.Centre * BackRadius + j.Up * (j.YMin + (y + 0.5f) * j.Pix);
+            for (int x = 0; x < j.Width; x++)
+            {
+                float sd = SignedDist((start + j.Right * (j.XMin + (x + 0.5f) * j.Pix)).normalized);
+                float inside = Mathf.Clamp01(sd / j.PixDeg + 0.5f);
+                if (inside <= 0f) continue;
+                float ring = Mathf.Clamp01(1f - Mathf.Abs(sd - RimWidth * 0.5f) / (RimWidth * 0.5f + j.PixDeg * 0.5f));
+                var col = Color.Lerp(Fill, Rim, ring);
+                col.a *= inside;
+                j.Pixels[y * j.Width + x] = col;
+            }
+        }
+
+        private void FinishPaint(PaintJob j)
+        {
+            int tw = j.Width, th = j.Height;
             if (_tex == null || _tex.width != tw || _tex.height != th)
             {
                 if (_tex != null) UnityEngine.Object.Destroy(_tex);
                 _tex = new Texture2D(tw, th, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "CT_EntangledPouchZone" };
             }
-            _tex.SetPixels(px);
+            _tex.SetPixels32(j.Pixels);
             _tex.Apply(false, false);
             if (_sprite != null) UnityEngine.Object.Destroy(_sprite);
-            _sprite = Sprite.Create(_tex, new Rect(0, 0, tw, th), new Vector2(0.5f, 0.5f), tw / w);
+            _sprite = Sprite.Create(_tex, new Rect(0, 0, tw, th), new Vector2(0.5f, 0.5f), 1f / j.Pix);
             _sprite.name = "CT_EntangledPouchZone";
             _sr.sprite = _sprite;
-            _go.transform.localPosition = origin + right * ((xmin + xmax) * 0.5f) + up * ((ymin + ymax) * 0.5f);
-            _go.transform.localRotation = Quaternion.LookRotation(c, up);
+            _go.transform.localPosition = j.Centre * BackRadius + j.Right * ((j.XMin + j.XMax) * 0.5f) + j.Up * ((j.YMin + j.YMax) * 0.5f);
+            _go.transform.localRotation = Quaternion.LookRotation(j.Centre, j.Up);
             _go.transform.localScale = Vector3.one;
         }
 

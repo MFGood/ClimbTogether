@@ -12,6 +12,7 @@ namespace ClimbTogether.Networking
             public NetId Id;
             public byte[] Current;
             public int CurrentTick = -1;
+            public double WrittenAt = double.NegativeInfinity;
             public bool WriteFailedLogged, ReadFailedLogged;
             public byte[] ReliableLast;
             public double ReliableLastSend = double.NegativeInfinity;
@@ -296,12 +297,22 @@ namespace ClimbTogether.Networking
             return _entryList;
         }
 
+        private const double IdleRewriteSeconds = 1.0;
+
         private static byte[] CurrentBytes(Entry e)
         {
             if (e.CurrentTick == _tickId) return e.Current;
+            bool forced = e.CurrentTick == -1;
             e.CurrentTick = _tickId;
+            double age = Net.Time - e.WrittenAt;
             _scratch.Reset();
-            try { e.Obj.WriteState(_scratch); }
+            try
+            {
+                if (!forced && e.Current != null && age >= 0.0 && age < IdleRewriteSeconds && e.Obj.StateUnchanged()) return e.Current;
+                e.Obj.WriteState(_scratch);
+                e.Obj.RememberState();
+                e.WrittenAt = Net.Time;
+            }
             catch (Exception ex)
             {
                 if (!e.WriteFailedLogged) { e.WriteFailedLogged = true; CtLog.Error($"WriteState {e.Id} ({SafeName(e.Obj)})", ex); }

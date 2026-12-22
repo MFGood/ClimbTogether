@@ -414,7 +414,35 @@ namespace ClimbTogether.Game.Players
         private static string DataSig(Item it)
         {
             if (it == null || it.data == null || it.data.Count == 0) return it != null && it.used ? "(u)" : "";
-            return "(" + string.Join(";", it.data) + (it.used ? ";u" : "") + ")";
+            var sb = new StringBuilder("(");
+            foreach (var d in it.data) sb.Append(StableData(it.prefabName, d)).Append(';');
+            return sb.Append(it.used ? "u)" : ")").ToString();
+        }
+
+        private static readonly HashSet<string> _drifting = new HashSet<string>();
+
+        private static string StableData(string prefab, string data)
+        {
+            int colon = data != null ? data.IndexOf(':') : -1;
+            if (colon < 0) return data;
+            string name = data.Substring(0, colon), key = prefab + "|" + name;
+            if (_drifting.Contains(key)) return name;
+            if (!IsFraction(data, colon + 1)) return data;
+            _drifting.Add(key);
+            return name;
+        }
+
+        private static bool IsFraction(string s, int from)
+        {
+            bool digit = false, fraction = false;
+            for (int i = from; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= '0' && c <= '9') digit = true;
+                else if (c == '.' || c == ',' || c == 'E') fraction = true;
+                else if (c != '-' && c != '+') return false;
+            }
+            return digit && fraction;
         }
 
         internal static string Summarize(ENT_Player p)

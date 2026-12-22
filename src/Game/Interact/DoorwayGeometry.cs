@@ -15,11 +15,28 @@ namespace ClimbTogether.Game.Interact
         public static Vec3 V(Vector3 v) => new Vec3(v.x, v.y, v.z);
         public static Vector3 U(Vec3 v) => new Vector3(v.X, v.Y, v.Z);
 
+        private sealed class Parts { public Collider[] Colliders; public MeshFilter[] Meshes; public float Until; }
+
+        private const float PartsSeconds = 5f;
+        private static readonly Dictionary<int, Parts> _parts = new Dictionary<int, Parts>();
+
+        public static void ClearCache() => _parts.Clear();
+
+        private static Parts PartsOf(Transform root)
+        {
+            int key = root.GetInstanceID();
+            if (_parts.TryGetValue(key, out var p) && Time.unscaledTime < p.Until) return p;
+            p = new Parts { Colliders = root.GetComponentsInChildren<Collider>(true), Until = Time.unscaledTime + PartsSeconds };
+            _parts[key] = p;
+            return p;
+        }
+
         public static List<Vector3> LocalCorners(Transform root)
         {
             var pts = new List<Vector3>();
             var toLocal = root.worldToLocalMatrix;
-            foreach (var c in root.GetComponentsInChildren<Collider>(true))
+            var parts = PartsOf(root);
+            foreach (var c in parts.Colliders)
             {
                 if (c == null || c.isTrigger) continue;
                 Bounds b;
@@ -40,7 +57,7 @@ namespace ClimbTogether.Game.Interact
                 AddCorners(pts, toLocal * c.transform.localToWorldMatrix, b);
             }
             if (pts.Count == 0)
-                foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
+                foreach (var mf in parts.Meshes ??= root.GetComponentsInChildren<MeshFilter>(true))
                     if (mf != null && mf.sharedMesh != null) AddCorners(pts, toLocal * mf.transform.localToWorldMatrix, mf.sharedMesh.bounds);
             return pts.Count == 0 ? null : pts;
         }

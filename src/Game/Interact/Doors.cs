@@ -468,9 +468,10 @@ namespace ClimbTogether.Game.Interact
         private static bool DoorwayHeld(Zone z)
         {
             if (z.Closes == null || z.Closes.Count == 0) return false;
-            var v = DoorSwitches.Evaluate(z.Closes, NetConst.InvalidPeer, z.Center);
+            var v = DoorSwitches.Evaluate(z.Closes, NetConst.InvalidPeer, z.Center, withDetail: false);
             if (v.Text != z.HeldText)
             {
+                v = DoorSwitches.Evaluate(z.Closes, NetConst.InvalidPeer, z.Center);
                 if (v.Text != null) CtLog.Info($"[Doors] zone {Name(z)} ({z.Id}): every living player counts as past it, but the close waits: {v.Text} [{v.Detail}]");
                 else CtLog.Info($"[Doors] zone {Name(z)} ({z.Id}): doorway clear, the close runs [{v.Detail}]");
                 z.HeldText = v.Text;

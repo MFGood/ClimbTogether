@@ -60,7 +60,7 @@ namespace ClimbTogether.Game.Interact
             StaticIds.LevelForgotten += OnLevelForgotten;
         }
 
-        public static void Reset() { _byInstance.Clear(); _byId.Clear(); _guards.Clear(); _held.Clear(); }
+        public static void Reset() { DoorwayGeometry.ClearCache(); _byInstance.Clear(); _byId.Clear(); _guards.Clear(); _held.Clear(); }
 
 
         internal static void OnLevelIndexed(ushort level, Transform root)
@@ -125,6 +125,7 @@ namespace ClimbTogether.Game.Interact
 
         internal static void OnLevelForgotten(ushort level)
         {
+            DoorwayGeometry.ClearCache();
             LevelKeys.Forget(_byId, level, (_, s) => { if (s.Source != null) _byInstance.Remove(s.Source.GetInstanceID()); });
             List<int> stale = null;
             foreach (var kv in _guards) if (kv.Value.t == null || kv.Value.t.Door == null || Time.time > kv.Value.until) (stale ?? (stale = new List<int>())).Add(kv.Key);
@@ -184,10 +185,10 @@ namespace ClimbTogether.Game.Interact
             public string Detail;
         }
 
-        internal static Verdict Evaluate(IEnumerable<CloseTarget> targets, byte presser, Vector3? switchPos, bool doorwayOnly = false)
+        internal static Verdict Evaluate(IEnumerable<CloseTarget> targets, byte presser, Vector3? switchPos, bool doorwayOnly = false, bool withDetail = true)
         {
             var v = new Verdict { InDoorway = new List<string>(), FarSide = new List<string>() };
-            var detail = new StringBuilder();
+            var detail = withDetail ? new StringBuilder() : null;
             var players = Players(out var names);
             var pp = PlayerRegistry.Get(presser);
             Vec3? presserPos = pp != null && (pp.IsLocal || pp.TargetObject != null) ? DoorwayGeometry.V(pp.Position) : (Vec3?)null;
@@ -203,21 +204,21 @@ namespace ClimbTogether.Game.Interact
                     : DoorwayRule.Blockers(d, players, presserPos, sw);
                 if (doorwayOnly) blockers.RemoveAll(b => b.Value != DoorwayBlock.InDoorway);
                 else AddBehind(t.Door, d, players, presser, presserSide, blockers);
-                detail.Append($"{t.Door.name}: {d} presserSide={presserSide}");
-                foreach (var p in players)
+                detail?.Append($"{t.Door.name}: {d} presserSide={presserSide}");
+                if (detail != null) foreach (var p in players)
                     detail.Append($" [{(names.TryGetValue(p.Peer, out var pn) ? pn : "#" + p.Peer)}@({p.Pos.X:0.0},{p.Pos.Y:0.0},{p.Pos.Z:0.0}) side={DoorwayRule.SideOf(d, p.Pos)}{(p.Alive ? "" : " dead")}{(p.Known ? "" : " unknown")}]");
                 foreach (var b in blockers)
                 {
                     string n = b.Key == presser && !doorwayOnly ? "you" : names.TryGetValue(b.Key, out var nm) ? nm : "#" + b.Key;
                     var list = b.Value == DoorwayBlock.InDoorway ? v.InDoorway : v.FarSide;
                     if (!list.Contains(n)) list.Add(n);
-                    detail.Append($" {n}:{b.Value}");
+                    detail?.Append($" {n}:{b.Value}");
                 }
-                detail.Append("; ");
+                detail?.Append("; ");
             }
             v.FarSide.RemoveAll(n => v.InDoorway.Contains(n));
             if (v.InDoorway.Count + v.FarSide.Count > 0) v.Text = DoorwayRule.WaitText(v.InDoorway, v.FarSide);
-            v.Detail = detail.ToString();
+            v.Detail = detail?.ToString() ?? "";
             return v;
         }
 
@@ -370,7 +371,7 @@ namespace ClimbTogether.Game.Interact
                 {
                     var t = kv.Value.t;
                     if (t.Door == null) { (done ?? (done = new List<int>())).Add(kv.Key); continue; }
-                    var v = Evaluate(new[] { t }, Net.LocalPeer, null, doorwayOnly: true);
+                    var v = Evaluate(new[] { t }, Net.LocalPeer, null, doorwayOnly: true, withDetail: false);
                     if (v.Text != null) continue;
                     (done ?? (done = new List<int>())).Add(kv.Key);
                     _releasing++;
@@ -400,11 +401,11 @@ namespace ClimbTogether.Game.Interact
                 var targets = new List<CloseTarget>(s.AngleOut);
                 foreach (var kv in s.Snaps)
                     if (lv.snapPoints != null && kv.Key < lv.snapPoints.Length && !lv.snapPoints[kv.Key].isActive) targets.AddRange(kv.Value);
-                var v = Evaluate(targets, holder, lv.transform.position);
+                var v = Evaluate(targets, holder, lv.transform.position, withDetail: false);
                 bool permit = v.Text == null;
                 bool changed = permit != s.Permit || (v.Text ?? "") != s.Text;
                 if (changed)
-                    Note($"lever '{s.Name}' {s.Id} (holder #{(holder == 255 ? "-" : holder.ToString())}): {(permit ? "may close" : "held back: " + v.Text)} [{v.Detail}]");
+                    Note($"lever '{s.Name}' {s.Id} (holder #{(holder == 255 ? "-" : holder.ToString())}): {(permit ? "may close" : "held back: " + v.Text)} [{Evaluate(targets, holder, lv.transform.position).Detail}]");
                 s.Permit = permit; s.Text = v.Text ?? "";
                 int active = 0;
                 if (lv.snapPoints != null)

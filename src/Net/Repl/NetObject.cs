@@ -24,6 +24,10 @@ namespace ClimbTogether.Networking
 
         public abstract void WriteState(BitWriter w);
 
+        public virtual bool StateUnchanged() => false;
+
+        public virtual void RememberState() { }
+
         public abstract void ReadState(BitReader r, double time);
 
         public virtual void OnAuthorityChanged(byte oldPeer, byte newPeer) { }
