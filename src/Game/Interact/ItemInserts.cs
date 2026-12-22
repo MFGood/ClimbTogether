@@ -18,9 +18,44 @@ namespace ClimbTogether.Game.Interact
 
         private static readonly System.Collections.Generic.HashSet<int> _spent = new System.Collections.Generic.HashSet<int>();
 
-        public static void Init() => Net.On<ItemInsertMsg>(OnMsg);
+        public static void Init()
+        {
+            Net.On<ItemInsertMsg>(OnMsg);
+            Net.On<ItemInsertDenied>(OnDenied);
+        }
 
-        internal static void Reset() => _spent.Clear();
+        internal static void Reset() { _spent.Clear(); _pending.Clear(); }
+
+        internal struct Held { public Item Item; public string Prefab; public string Json; }
+
+        private static readonly System.Collections.Generic.Dictionary<uint, Held> _pending = new System.Collections.Generic.Dictionary<uint, Held>();
+        private static readonly System.Collections.Generic.Queue<uint> _pendingOrder = new System.Collections.Generic.Queue<uint>();
+        private const int MaxPending = 32;
+        private static uint _nextToken = 1;
+        internal static Item FloppyItem;
+
+        internal static Held Capture(Item item)
+        {
+            if (!Net.IsClient || item == null) return default;
+            string json = "";
+            try { json = (item.hasBeenDestroyed ? JsonUtility.ToJson(item) : item.GetSaveInfo().data) ?? ""; }
+            catch (Exception e) { CtLog.Warn("[Inserts] item data: " + e.Message); }
+            return new Held { Item = item, Prefab = item.prefabName, Json = json };
+        }
+
+        private static void OnDenied(ItemInsertDenied m, MessageContext ctx)
+        {
+            if (Net.IsHost || !ctx.FromHost || !_pending.TryGetValue(m.Token, out var held)) return;
+            _pending.Remove(m.Token);
+            if (!held.Item.hasBeenDestroyed) return;
+            var inv = Inventory.instance;
+            var item = Economy.CoopPerks.PerkModule_EntangledPouch.MakeItem(held.Prefab, held.Json);
+            if (inv == null || item == null) return;
+            try { inv.AddItemToInventoryScreen(new Vector3(0f, 0f, 1f), item, true, false, true); }
+            catch (Exception e) { CtLog.Warn("[Inserts] item return: " + e.Message); return; }
+            CtLog.Info($"[Inserts] the host refused the insert: {held.Prefab} is back in the bag");
+            Notices.Toast("Already used: your item is back in the bag.", NoticeKind.Error);
+        }
 
 
         internal static bool InteractorWouldFire(UT_ItemInteractor ii, Clickable.InteractionInfo info)
@@ -37,13 +72,20 @@ namespace ClimbTogether.Game.Interact
             return hi.CanDrop();
         }
 
-        internal static void Report(Component c, Kind kind)
+        internal static void Report(Component c, Kind kind, Held held = default)
         {
             if (!Net.Active || Net.Suppressed || c == null) return;
             if (Net.IsHost) MarkSpent(c);
             if (!InteractScope.TryGetId(c, out var id) || !id.IsStatic) return;
             Sent++;
-            Net.Send(new ItemInsertMsg { Id = id, Kind = kind }, Net.IsHost ? Target.Others : Target.Host);
+            uint token = _nextToken++;
+            if (held.Item != null)
+            {
+                _pending[token] = held;
+                _pendingOrder.Enqueue(token);
+                while (_pendingOrder.Count > MaxPending) _pending.Remove(_pendingOrder.Dequeue());
+            }
+            Net.Send(new ItemInsertMsg { Id = id, Kind = kind, Token = token }, Net.IsHost ? Target.Others : Target.Host);
             CtLog.Info($"[Inserts] local {kind} use of '{c.name}' ({id}) {(Net.IsHost ? "broadcast" : "sent to the host")}");
         }
 
@@ -55,12 +97,16 @@ namespace ClimbTogether.Game.Interact
             Component c = m.Kind == Kind.Interactor ? (Component)InteractScope.Resolve<UT_ItemInteractor>(m.Id)
                         : m.Kind == Kind.Insertable ? InteractScope.Resolve<UT_InsertableItem>(m.Id)
                         : m.Kind == Kind.Recharger ? InteractScope.Resolve<UT_ItemRecharger>(m.Id) : null;
-            if (c == null) return;
+            if (c == null)
+            {
+                if (Net.IsHost) Net.Send(new ItemInsertDenied { Token = m.Token }, Target.ToPeer(ctx.Sender));
+                return;
+            }
             if (Net.IsHost)
             {
                 bool near = InteractScope.InRange(ctx.Sender, c.transform.position, 20f);
                 bool usable = Usable(c);
-                if (!near || !usable) { Denied++; CtLog.Info($"[Inserts] {m.Kind} use of '{c.name}' by #{ctx.Sender} refused ({(near ? "" : "too far")}{(near || usable ? "" : ", ")}{(usable ? "" : "not usable")})"); return; }
+                if (!near || !usable) { Denied++; Net.Send(new ItemInsertDenied { Token = m.Token }, Target.ToPeer(ctx.Sender)); CtLog.Info($"[Inserts] {m.Kind} use of '{c.name}' by #{ctx.Sender} refused ({(near ? "" : "too far")}{(near || usable ? "" : ", ")}{(usable ? "" : "not usable")})"); return; }
                 MarkSpent(c);
             }
             Apply(c, m.Kind);
@@ -166,9 +212,17 @@ namespace ClimbTogether.Game.Interact
     [NetMessage(MsgIds.InteractBase + 62, RateLimit = 10)]
     public struct ItemInsertMsg : INetMessage
     {
-        public NetId Id; public ItemInserts.Kind Kind;
-        public void Write(BitWriter w) { Id.Write(w); w.WriteByte((byte)Kind); }
-        public void Read(BitReader r) { Id = NetId.Read(r); Kind = (ItemInserts.Kind)r.ReadByte(); }
+        public NetId Id; public ItemInserts.Kind Kind; public uint Token;
+        public void Write(BitWriter w) { Id.Write(w); w.WriteByte((byte)Kind); w.WriteVarUInt(Token); }
+        public void Read(BitReader r) { Id = NetId.Read(r); Kind = (ItemInserts.Kind)r.ReadByte(); Token = r.ReadVarUInt(); }
+    }
+
+    [NetMessage(MsgIds.InteractBase + 67, HostOnly = true)]
+    public struct ItemInsertDenied : INetMessage
+    {
+        public uint Token;
+        public void Write(BitWriter w) => w.WriteVarUInt(Token);
+        public void Read(BitReader r) => Token = r.ReadVarUInt();
     }
 
     public sealed class ItemInsertsModule : CtModule
@@ -181,17 +235,19 @@ namespace ClimbTogether.Game.Interact
     [HarmonyPatch(typeof(UT_ItemInteractor), nameof(UT_ItemInteractor.Interact), new[] { typeof(Clickable.InteractionInfo) })]
     internal static class ItemInserts_Interactor
     {
-        private static void Prefix(UT_ItemInteractor __instance, Clickable.InteractionInfo __0, out bool __state)
+        private static void Prefix(UT_ItemInteractor __instance, Clickable.InteractionInfo __0, out (bool on, ItemInserts.Held held) __state)
         {
-            __state = Net.Active && !Net.Suppressed && ItemInserts.InteractorWouldFire(__instance, __0);
-            if (__state && Net.IsClient) InteractScope.EnterMirror();
+            __state = (Net.Active && !Net.Suppressed && ItemInserts.InteractorWouldFire(__instance, __0), default);
+            if (!__state.on || !Net.IsClient) return;
+            __state.held = ItemInserts.Capture(__0?.hand?.GetHandItem()?.item);
+            InteractScope.EnterMirror();
         }
 
-        private static Exception Finalizer(UT_ItemInteractor __instance, bool __state, Exception __exception)
+        private static Exception Finalizer(UT_ItemInteractor __instance, (bool on, ItemInserts.Held held) __state, Exception __exception)
         {
-            if (!__state) return __exception;
+            if (!__state.on) return __exception;
             if (Net.IsClient) InteractScope.ExitMirror();
-            if (__exception == null) ItemInserts.Report(__instance, ItemInserts.Kind.Interactor);
+            if (__exception == null) ItemInserts.Report(__instance, ItemInserts.Kind.Interactor, __state.held);
             return __exception;
         }
     }
@@ -205,17 +261,32 @@ namespace ClimbTogether.Game.Interact
             yield return AccessTools.Method(typeof(UT_InsertableItem), nameof(UT_InsertableItem.Interact), new[] { typeof(Clickable.InteractionInfo) });
         }
 
-        private static void Prefix(out bool __state)
+        private static void Prefix(object[] __args, out (bool on, ItemInserts.Held held) __state)
         {
-            __state = Net.Active && !Net.Suppressed;
-            if (__state && Net.IsClient) InteractScope.EnterMirror();
+            __state = (Net.Active && !Net.Suppressed, default);
+            if (!__state.on || !Net.IsClient) return;
+            var info = __args.Length > 0 ? __args[0] as Clickable.InteractionInfo : null;
+            __state.held = ItemInserts.Capture(info != null ? info.hand?.GetHandItem()?.item : ItemInserts.FloppyItem);
+            InteractScope.EnterMirror();
         }
 
-        private static Exception Finalizer(UT_InsertableItem __instance, bool __state, Exception __exception)
+        private static Exception Finalizer(UT_InsertableItem __instance, (bool on, ItemInserts.Held held) __state, Exception __exception)
         {
-            if (!__state) return __exception;
+            if (!__state.on) return __exception;
             if (Net.IsClient) InteractScope.ExitMirror();
-            if (__exception == null) ItemInserts.Report(__instance, ItemInserts.Kind.Insertable);
+            if (__exception == null) ItemInserts.Report(__instance, ItemInserts.Kind.Insertable, __state.held);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(Item_InteractionModule_Floppy), nameof(Item_InteractionModule_Floppy.Interact))]
+    internal static class ItemInserts_FloppyModule
+    {
+        private static void Prefix(Interaction interaction) => ItemInserts.FloppyItem = interaction?.item;
+
+        private static Exception Finalizer(Exception __exception)
+        {
+            ItemInserts.FloppyItem = null;
             return __exception;
         }
     }

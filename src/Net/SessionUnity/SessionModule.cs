@@ -32,6 +32,8 @@ namespace ClimbTogether.Networking.SessionUnity
                 GameMvid = BuildInfo.GameMvid,
                 ModVersion = BuildInfo.ModVersion,
                 CanStart = CanStart,
+                NextIdStart = Replicator.NextSlotStart,
+                ApplyIdStart = Replicator.StartDynamicIdsAt,
                 DefaultJoinAddress = () => SteamMode ? null : CtConfig.LocalAddress.Value + ":" + CtConfig.EffectivePort,
             };
             Session = new NetSession(opt);

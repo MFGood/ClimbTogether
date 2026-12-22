@@ -32,7 +32,8 @@ namespace ClimbTogether.Game.World
 
         public static void Reset()
         {
-            _branchOf.Clear(); _createdMsg.Clear(); _pendingSwitch.Clear(); _stash.Clear(); _generatorOf.Clear(); _hostDeferred.Clear();
+            _branchOf.Clear(); _createdMsg.Clear(); _pendingSwitch.Clear(); _generatorOf.Clear(); _hostDeferred.Clear();
+            _stash.RemoveAll(x => x.msg.RunId != RunLifecycle.FollowedRunId);
             EndHold();
         }
 
@@ -226,8 +227,19 @@ namespace ClimbTogether.Game.World
             if (!Net.IsClient || !ctx.FromHost) return;
             var cfg = RunLifecycle.ClientConfig;
             if (cfg == null || m.RunId != cfg.RunId) return;
-            if (!TryApplyCreated(m)) _stash.Add((m, Time.realtimeSinceStartup));
+            if (!LevelChain.InitialGenDone || !TryApplyCreated(m)) _stash.Add((m, Time.realtimeSinceStartup));
         }
+
+        internal static bool TryGetCreated(BranchInfo b, out BranchCreatedMsg msg)
+        {
+            foreach (var m in _createdMsg.Values) if (b != null && m.BranchId == b.id) { msg = m; return true; }
+            msg = default;
+            return false;
+        }
+
+        internal static bool ApplySnapshot(BranchCreatedMsg m) => !_branchOf.ContainsKey(m.Generator) && TryApplyCreated(m);
+
+        internal static void Stash(BranchCreatedMsg m) => _stash.Add((m, Time.realtimeSinceStartup));
 
         private static bool TryApplyCreated(BranchCreatedMsg m)
         {
@@ -264,19 +276,19 @@ namespace ClimbTogether.Game.World
                 }
             }
             if (!Net.IsClient || _stash.Count == 0) return;
-            if (!WorldShown())
+            if (!LevelChain.InitialGenDone || !WorldShown())
             {
                 for (int i = 0; i < _stash.Count; i++) _stash[i] = (_stash[i].msg, Time.realtimeSinceStartup);
                 return;
             }
-            for (int i = _stash.Count - 1; i >= 0; i--)
+            for (int i = 0; i < _stash.Count; i++)
             {
                 var (msg, time) = _stash[i];
-                if (TryApplyCreated(msg)) { _stash.RemoveAt(i); continue; }
+                if (TryApplyCreated(msg)) { _stash.RemoveAt(i--); continue; }
                 if (Time.realtimeSinceStartup - time > 60f)
                 {
                     CtLog.Warn($"[World] dropping host branch {msg.BranchId}: generator {msg.Generator} never appeared here");
-                    _stash.RemoveAt(i);
+                    _stash.RemoveAt(i--);
                 }
             }
         }

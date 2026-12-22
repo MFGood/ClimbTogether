@@ -120,7 +120,7 @@ namespace ClimbTogether.Networking.Session
             if (r.Info == null) return;
             if (!MessageRegistry.TryGetAttribute(id, out var attr)) { Stats.DroppedUnknown++; return; }
             if (attr.HostOnly) { Stats.DroppedHostOnly++; return; }
-            if (attr.RateLimit > 0 && !r.Rate.Allow(id, attr.RateLimit, _opt.Clock())) { Stats.DroppedRateLimited++; return; }
+            if (attr.RateLimit > 0 && !AllowRate(r, id, attr.RateLimit, delivery)) return;
             Stats.MessageIn(id, len);
 
             _reader.SetBuffer(buf, offset, len);
@@ -138,6 +138,24 @@ namespace ClimbTogether.Networking.Session
                 MessageRegistry.DispatchDecoded(id, new MessageContext(ctx.Origin, ctx.SentTime, delivery));
             else
                 MessageRegistry.DiscardDecoded(id);
+        }
+
+        private bool AllowRate(Remote r, ushort id, int limit, Delivery delivery)
+        {
+            double now = _opt.Clock();
+            if (delivery == Delivery.Unreliable)
+            {
+                if (r.Rate.Allow(id, limit, limit, now)) return true;
+                Stats.DroppedRateLimited++;
+                return false;
+            }
+            double burst = Math.Max(_opt.ReliableBurstMin, limit * _opt.ReliableBurstSeconds);
+            if (r.ReliableRate.Allow(id, limit * (double)_opt.ReliableFloodFactor, burst, now)) return true;
+            Stats.DroppedRateLimited++;
+            Stats.Kicks++;
+            CtLog.Warn($"{r.Info} floods {MessageRegistry.NameOf(id)} (limit {limit}/s): kicked");
+            KickRemote(r, "Kicked: network flood");
+            return false;
         }
 
         private void ClientHandle(in BlockContext ctx, ushort id, byte[] buf, int offset, int len, Delivery delivery)
@@ -259,7 +277,7 @@ namespace ClimbTogether.Networking.Session
 
             var list = new List<PeerEntry>(_peers.Count);
             foreach (var p in _peers) list.Add(new PeerEntry { Id = p.Id, Name = p.Name, SteamId = p.SteamId });
-            SendControl(r, new WelcomeMsg { YourId = id, HostTime = Time, Peers = list }, Delivery.Reliable);
+            SendControl(r, new WelcomeMsg { YourId = id, HostTime = Time, IdStart = _opt.NextIdStart(id), Peers = list }, Delivery.Reliable);
             var joined = new PeerJoinedMsg { Peer = new PeerEntry { Id = id, Name = info.Name, SteamId = info.SteamId } };
             foreach (var other in _remotes.Values)
                 if (other != r && other.Info != null) SendControl(other, joined, Delivery.Reliable);
@@ -326,8 +344,9 @@ namespace ClimbTogether.Networking.Session
                 {
                     if (_state != SessionState.Connecting) return;
                     var m = default(WelcomeMsg); m.Read(_reader);
-                    if (_reader.Overflow || m.YourId == NetConst.HostPeer || m.YourId >= NetConst.MaxPlayers) { Fail("Invalid welcome from host"); return; }
+                    if (_reader.Overflow || m.YourId == NetConst.HostPeer || m.YourId >= NetConst.MaxPlayers || m.IdStart > NetId.MaxDynamicCounter) { Fail("Invalid welcome from host"); return; }
                     _localPeer = m.YourId;
+                    _opt.ApplyIdStart(m.IdStart);
                     _clock.Init(m.HostTime, now);
                     _peers.Clear();
                     foreach (var e in m.Peers)

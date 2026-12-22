@@ -140,6 +140,10 @@ namespace ClimbTogether.Game.Interact
             var c = (Component)z.Trigger ?? z.Radius;
             _byInstance[c.GetInstanceID()] = z;
             _byId[z.Id] = z;
+            if (!z.RunOnce) return;
+            if (z.GateEnter && (z.Trigger != null ? GameFields.TriggerZoneHasRun(z.Trigger) : GameFields.TriggerRadiusHasRun(z.Radius))) { z.FiredEnter = true; z.EnterFires = 1; }
+            if (z.GateExit && z.Trigger != null && ZoneHasRunExit(z.Trigger)) { z.FiredExit = true; z.ExitFires = 1; }
+            if (z.EnterFires + z.ExitFires > 0) RecordFires(z);
         }
 
         public static void OnLevelForgotten(ushort level) =>

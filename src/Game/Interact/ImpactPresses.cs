@@ -125,7 +125,8 @@ namespace ClimbTogether.Game.Interact
             else if (sender == null || !sender.Alive) why = "sender not alive";
             else if (m.Kind == ImpactKind.Melee ? !b.hammerCanPress : m.Kind == ImpactKind.Projectile || m.Kind == ImpactKind.Grapple ? !b.projectilesCanPress : true)
                 why = "this button can't be pressed by a " + how;
-            if (why == null && !Clickables.HostPress(m.Id, b, ctx.Sender, ImpactKind.Range(m.Kind))) why = "not pressable now / too far / gated";
+            if (why != null) Clickables.Refuse(m.Id, b, ctx.Sender);
+            else if (!Clickables.HostPress(m.Id, b, ctx.Sender, ImpactKind.Range(m.Kind))) why = "not pressable now / too far / gated";
             if (why != null)
             {
                 Refused++;

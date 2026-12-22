@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using ClimbTogether.Game.Economy.CoopPerks;
+using ClimbTogether.Game.Interact;
 using ClimbTogether.Game.Players;
 using ClimbTogether.Networking;
 using HarmonyLib;
@@ -32,6 +34,52 @@ namespace ClimbTogether.Game.World
             string path = PathFor(modeName, hardmode);
             try { return File.Exists(path) ? CoopSaveData.FromBytes(File.ReadAllBytes(path)) : null; }
             catch (Exception e) { CtLog.Warn($"[Saves] reading {path}: {e.Message}"); return null; }
+        }
+
+        private const uint PouchMagic = 0x43545045;
+        private const int MaxPouchItems = 64;
+        private const int MaxPouchJson = 16 * 1024;
+
+        private static byte[] WithPouch(byte[] save, List<EntangledEntry> pouch)
+        {
+            if (pouch == null || pouch.Count == 0) return save;
+            int n = Math.Min(pouch.Count, MaxPouchItems);
+            var w = new BitWriter(1024);
+            w.WriteVarUInt((uint)n);
+            for (int i = 0; i < n; i++) { w.WriteString(pouch[i].Prefab ?? "", 128); w.WriteJson(pouch[i].Json); w.WriteFloat(pouch[i].U); w.WriteFloat(pouch[i].V); }
+            var body = w.ToArray();
+            var tail = new BitWriter(8);
+            tail.WriteUInt((uint)body.Length); tail.WriteUInt(PouchMagic);
+            var end = tail.ToArray();
+            var all = new byte[save.Length + body.Length + end.Length];
+            Buffer.BlockCopy(save, 0, all, 0, save.Length);
+            Buffer.BlockCopy(body, 0, all, save.Length, body.Length);
+            Buffer.BlockCopy(end, 0, all, save.Length + body.Length, end.Length);
+            return all;
+        }
+
+        private static List<EntangledEntry> LoadPouch(string modeName, bool hardmode)
+        {
+            var list = new List<EntangledEntry>();
+            string path = PathFor(modeName, hardmode);
+            try
+            {
+                var file = File.ReadAllBytes(path);
+                if (file.Length < 8) return list;
+                var tail = new BitReader(new ArraySegment<byte>(file, file.Length - 8, 8));
+                uint length = tail.ReadUInt();
+                if (tail.ReadUInt() != PouchMagic || length > file.Length - 8) return list;
+                var r = new BitReader(new ArraySegment<byte>(file, file.Length - 8 - (int)length, (int)length));
+                uint n = r.ReadVarUInt();
+                if (n > MaxPouchItems) return list;
+                for (uint i = 0; i < n && !r.Overflow; i++)
+                {
+                    var e = new EntangledEntry { Prefab = r.ReadString(128), Json = r.ReadJson(MaxPouchJson), U = EntangledEntry.Disk(r.ReadFloat()), V = EntangledEntry.Disk(r.ReadFloat()) };
+                    if (!r.Overflow && !string.IsNullOrEmpty(e.Prefab)) list.Add(e);
+                }
+            }
+            catch (Exception e) { CtLog.Warn($"[Saves] reading the Entangled Pouch from {path}: {e.Message}"); }
+            return list;
         }
 
         public static bool Exists(string modeName, bool hardmode) => File.Exists(PathFor(modeName, hardmode));
@@ -71,7 +119,7 @@ namespace ClimbTogether.Game.World
             try
             {
                 Directory.CreateDirectory(Dir);
-                var bytes = data.ToBytes();
+                var bytes = WithPouch(data.ToBytes(), EntangledStore.Export());
                 string tmp = path + ".tmp";
                 File.WriteAllBytes(tmp, bytes);
                 if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");
@@ -104,6 +152,7 @@ namespace ClimbTogether.Game.World
             _sessionLoaded = false; _loadedSince = -1f; _beganAt = Time.realtimeSinceStartup;
             Rejoin.PendingContinueRecords = new List<PlayerRecord>(data.Players);
             TeamRevive.PendingLives = data.Disks;
+            EntangledStore.RestoreOnNextRun(LoadPouch(modeName, hardmode));
             CtLog.Info($"[Saves] continuing the co-op save {PathFor(modeName, hardmode)} (saved {data.SavedAtUtc}, area '{data.Area}', {data.Players.Count} players, disk lives {data.Disks.Total})");
             return true;
         }
@@ -128,7 +177,7 @@ namespace ClimbTogether.Game.World
         {
             if (!ContinueLoading) return;
             CtLog.Info("[Saves] co-op continue cancelled: " + why);
-            ContinueLoading = false; _staged = null; Rejoin.PendingContinueRecords = null; TeamRevive.PendingLives = null;
+            ContinueLoading = false; _staged = null; Rejoin.PendingContinueRecords = null; TeamRevive.PendingLives = null; EntangledStore.RestoreOnNextRun(null);
         }
 
         internal static CL_SaveManager.SessionSave StagedSession()
@@ -210,7 +259,7 @@ namespace ClimbTogether.Game.World
             string path = PathFor(data.ModeName, data.Hardmode);
             try
             {
-                var bytes = data.ToBytes();
+                var bytes = WithPouch(data.ToBytes(), LoadPouch(data.ModeName, data.Hardmode));
                 string tmp = path + ".tmp";
                 File.WriteAllBytes(tmp, bytes);
                 if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");

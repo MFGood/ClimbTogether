@@ -67,6 +67,8 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private static uint _hostSeq, _nextUid = 1, _hostRun = uint.MaxValue;
         private static int _hostCapacity = BaseCapacity;
         private static float _nextCapacityCheck;
+        private static List<EntangledEntry> _pendingRestore;
+        private static uint _pendingSince;
 
         internal static readonly List<EntangledEntry> View = new List<EntangledEntry>();
         internal static int Capacity = BaseCapacity;
@@ -86,7 +88,16 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             _host.Clear(); _hostSeq = 0; _nextUid = 1; _hostRun = uint.MaxValue; _hostCapacity = BaseCapacity;
             View.Clear(); Capacity = BaseCapacity; ViewSeq = 0; HaveState = false;
             Puts = 0; Takes = 0; Rejects = 0;
+            _pendingRestore = null;
             PerkModule_EntangledPouch.Local?.ResetView();
+        }
+
+        internal static List<EntangledEntry> Export() => new List<EntangledEntry>(_host);
+
+        internal static void RestoreOnNextRun(List<EntangledEntry> entries)
+        {
+            _pendingRestore = entries;
+            _pendingSince = RunLifecycle.RunId;
         }
 
         internal static void Tick()
@@ -98,6 +109,12 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 if (_hostRun != uint.MaxValue && _host.Count > 0) CtLog.Info($"[CoopPerks] new run: the Entangled Pouch forgets {_host.Count} items");
                 _hostRun = run;
                 _host.Clear();
+                if (_pendingRestore != null && run != _pendingSince)
+                {
+                    foreach (var e in _pendingRestore) _host.Add(new EntangledEntry { Uid = _nextUid++, Prefab = e.Prefab, Json = e.Json, U = e.U, V = e.V });
+                    _pendingRestore = null;
+                    CtLog.Info($"[CoopPerks] continued run: {_host.Count} items back in the Entangled Pouch");
+                }
                 Broadcast(Target.All, 0, EntangledAck.None, 0, 0);
             }
             if (Time.unscaledTime < _nextCapacityCheck) return;

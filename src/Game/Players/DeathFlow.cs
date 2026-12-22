@@ -15,7 +15,7 @@ namespace ClimbTogether.Game.Players
             public string Type = "";
             public ushort Level;
             public Vector3 Local;
-            public bool Assigned;
+            public bool Assigned, TeamRevive;
             public ushort AssignedLevel;
             public float Since = Time.unscaledTime;
             public float AdminUntil;
@@ -74,6 +74,11 @@ namespace ClimbTogether.Game.Players
 
         internal static void HoldTeamRevive(float seconds) => _teamReviveUntil = Time.unscaledTime + seconds;
 
+        internal static bool TeamRevivePending
+        {
+            get { foreach (var d in _dead.Values) if (d.TeamRevive) return true; return false; }
+        }
+
         internal static void AssignAllDead(ushort level, Vector3 local, float yaw, bool exact = false)
         {
             _teamReviveUntil = Time.unscaledTime + 45f;
@@ -84,7 +89,7 @@ namespace ClimbTogether.Game.Players
                 ushort lvl = level; Vector3 loc = local; float y = yaw;
                 if (lvl == 0 && !Breakrooms.TryFindAbove(d.Level, d.Local, out lvl, out loc, out y)) { lvl = d.Level; loc = d.Local; y = 0f; }
                 if (exact && lvl == level) loc += SpreadOffset(n++);
-                d.Assigned = true; d.AssignedLevel = lvl; d.AdminUntil = 0f;
+                d.Assigned = true; d.TeamRevive = true; d.AssignedLevel = lvl; d.AdminUntil = 0f;
                 var msg = new RespawnAssignMsg { Level = lvl, LocalPos = loc, Yaw = y, Exact = exact && lvl == level };
                 if (kv.Key == Net.LocalPeer) ApplyAssignment(msg);
                 else Net.Send(in msg, Target.ToPeer(kv.Key), Delivery.Reliable);
@@ -272,7 +277,6 @@ namespace ClimbTogether.Game.Players
             _dead.Remove(ctx.Sender);
             RespawnRule.Forget(ctx.Sender);
             _allDeadSince = -1f;
-            if (_dead.Count == 0 && !DiskReload.Running) _teamReviveUntil = 0f;
             BroadcastRoster();
         }
 
@@ -341,6 +345,7 @@ namespace ClimbTogether.Game.Players
             float now = Time.unscaledTime;
             if (now < _nextHostCheck) return;
             _nextHostCheck = now + 0.25f;
+            if (!DiskReload.Running && !TeamRevivePending) _teamReviveUntil = 0f;
 
             bool allDead = _dead.ContainsKey(Net.LocalPeer);
             foreach (var p in Net.Peers) if (p.Id != Net.LocalPeer && p.InGame && !_dead.ContainsKey(p.Id)) { allDead = false; break; }

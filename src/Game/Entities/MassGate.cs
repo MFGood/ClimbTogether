@@ -17,6 +17,9 @@ namespace ClimbTogether.Game.Entities
 
         private static readonly State _global = new State();
         private static readonly Dictionary<byte, State> _loc = new Dictionary<byte, State>();
+        private static readonly Dictionary<byte, State> _kept = new Dictionary<byte, State>();
+        private static byte _lastChased = NetConst.InvalidPeer;
+        private static bool _seedActive;
         private static long _seq;
         private static readonly MethodInfo MoveSeq = AccessTools.Method(typeof(DEN_DeathFloor), "MoveToHeightSequence");
         internal static readonly AccessTools.FieldRef<DEN_DeathFloor, bool> Recentering = AccessTools.FieldRefAccess<DEN_DeathFloor, bool>("isRecentering");
@@ -27,6 +30,7 @@ namespace ClimbTogether.Game.Entities
         [ThreadStatic] private static bool _applying;
 
         public static bool ObjectActive { get; private set; } = true;
+        internal static bool SaveRestored { get; private set; }
         private static bool _effActive = true, _effRubber = true, _effObject = true;
         private static float _effSpeedMult = 1f;
         private static bool _haveEff;
@@ -54,11 +58,66 @@ namespace ClimbTogether.Game.Entities
         internal static void Clear()
         {
             _loc.Clear(); _global.Active = _global.SpeedMult = _global.Rubber = _global.Object = default;
+            _kept.Clear(); _lastChased = NetConst.InvalidPeer; _seedActive = false; SaveRestored = false;
             _seq = 0; _haveEff = false; ObjectActive = true;
             AppliedSession = AppliedLocal = Recorded = Ignored = ProxyIgnored = ClientDropped = 0;
         }
 
-        internal static void ForgetPeer(byte peer) => _loc.Remove(peer);
+        internal static void ForgetPeer(byte peer) { _loc.Remove(peer); _kept.Remove(peer); }
+
+        internal static void KeepPeer(byte peer, bool dropObject)
+        {
+            if (!_loc.TryGetValue(peer, out var s)) return;
+            _loc.Remove(peer);
+            if (dropObject) s.Object = default;
+            _kept[peer] = s;
+        }
+
+        internal static void DropKept(byte peer) => _kept.Remove(peer);
+
+        internal static bool RestoreKept(byte peer)
+        {
+            if (!_kept.TryGetValue(peer, out var k)) return false;
+            _kept.Remove(peer);
+            var s = Loc(peer);
+            s.Active = Newer(s.Active, k.Active);
+            s.SpeedMult = Newer(s.SpeedMult, k.SpeedMult);
+            s.Rubber = Newer(s.Rubber, k.Rubber);
+            s.Object = Newer(s.Object, k.Object);
+            return true;
+        }
+
+        private static Slot Newer(Slot a, Slot b) => b.Set && (!a.Set || b.Seq > a.Seq) ? b : a;
+
+        internal static byte KeptChased => _kept.ContainsKey(_lastChased) ? _lastChased : NetConst.InvalidPeer;
+
+        private static State StateFor(NetPlayer chased)
+        {
+            if (chased == null) return _kept.TryGetValue(_lastChased, out var k) ? k : null;
+            _lastChased = chased.Peer;
+            return _loc.TryGetValue(chased.Peer, out var s) ? s : null;
+        }
+
+        internal static void SeedFromFloor()
+        {
+            var f = DEN_DeathFloor.instance;
+            if (!Net.IsHost || f == null) return;
+            bool obj = f.gameObject.activeSelf;
+            Write(_global, MassCmd.SetSpeedMult, MassNet.SpeedMult(f));
+            Write(_global, MassCmd.SetRubberband, MassNet.Rubberband(f) ? 1f : 0f);
+            Write(_global, MassCmd.SetObjectActive, obj ? 1f : 0f);
+            if (Recentering(f)) _seedActive = true;
+            else Write(_global, MassCmd.SetActive, MassNet.Active(f) ? 1f : 0f);
+            CtLog.Info($"[Entities] session started mid-run: the gate takes the current mass as the session state {Fmt(_global)}");
+            if (!obj) f.gameObject.SetActive(true);
+            Enforce(f, null, "session start");
+        }
+
+        internal static void AfterConsoleActive(DEN_DeathFloor f)
+        {
+            if (!Net.IsHost || f == null) return;
+            Issue(Net.LocalPeer, MassCmd.SetActive, MassNet.Active(f) ? 1f : 0f, true);
+        }
 
         internal static bool Inherit(byte to, byte from)
         {
@@ -184,7 +243,12 @@ namespace ClimbTogether.Game.Entities
         internal static void Enforce(DEN_DeathFloor f, NetPlayer chased, string why)
         {
             if (f == null) return;
-            State l = chased != null && _loc.TryGetValue(chased.Peer, out var s) ? s : null;
+            if (_seedActive && !Recentering(f))
+            {
+                _seedActive = false;
+                if (!_global.Active.Set) Write(_global, MassCmd.SetActive, MassNet.Active(f) ? 1f : 0f);
+            }
+            State l = StateFor(chased);
             var empty = default(Slot);
             bool active = Pick(_global.Active, l?.Active ?? empty, 1f) > 0.5f;
             float smult = Pick(_global.SpeedMult, l?.SpeedMult ?? empty, 1f);
@@ -248,6 +312,7 @@ namespace ClimbTogether.Game.Entities
             CtLog.Info($"[Entities] mass restored from the save: active={data.active} speedMult={data.speedMult:0.##}; the gate takes it as the session state");
             Issue(Net.LocalPeer, MassCmd.SetSpeedMult, data.speedMult, true);
             Issue(Net.LocalPeer, MassCmd.SetActive, data.active ? 1f : 0f, true);
+            SaveRestored = true;
         }
 
         public static string Describe() => $"gate session {AppliedSession} local {AppliedLocal} recorded {Recorded} ignored {Ignored} proxyIgnored {ProxyIgnored} clientDropped {ClientDropped} peers {_loc.Count} {MassScopes.Describe()}";
@@ -362,6 +427,14 @@ namespace ClimbTogether.Game.Entities
         {
             try { MassGate.AfterSaveLoad(__instance, gooData); } catch (Exception e) { CtLog.Warn("[Entities] mass save load: " + e.Message); }
         }
+
+        [HarmonyPatch(typeof(DEN_DeathFloor), nameof(DEN_DeathFloor.DeathGooToggle))]
+        [HarmonyPostfix]
+        private static void ConsoleStopPostfix(DEN_DeathFloor __instance) => MassGate.AfterConsoleActive(__instance);
+
+        [HarmonyPatch(typeof(DEN_DeathFloor), nameof(DEN_DeathFloor.DeathGooGoAway))]
+        [HarmonyPostfix]
+        private static void ConsoleGoAwayPostfix(DEN_DeathFloor __instance) => MassGate.AfterConsoleActive(__instance);
 
         [HarmonyPatch(typeof(UT_GooTakeover), "Update")]
         [HarmonyPrefix]

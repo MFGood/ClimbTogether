@@ -53,6 +53,22 @@ namespace ClimbTogether.Game.World
             return key != null && _statSet.Contains(key);
         }
 
+        internal void RefreshProgression()
+        {
+            try
+            {
+                var progression = new List<string>(); var facilities = new List<string>(); var stats = new List<string>();
+                CaptureProgression(progression);
+                HostProgression.CaptureFacilities(facilities);
+                HostProgression.CaptureStatUnlocks(stats);
+                Progression = progression; _progressionSet = null;
+                StatUnlocks = stats; _statSet = null;
+                SetFacilityUpgrades(facilities);
+                Experience = CL_ProgressionManager.playerExperience;
+            }
+            catch (Exception e) { CtLog.Error("[World] SessionConfig progression refresh", e); }
+        }
+
         internal void SetFacilityUpgrades(List<string> upgrades)
         {
             FacilityUpgrades = upgrades ?? new List<string>();

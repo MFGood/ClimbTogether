@@ -41,6 +41,23 @@ namespace ClimbTogether.Game.World
         private static void Postfix(M_Level __instance) => LevelChain.InitializePostfix(__instance);
     }
 
+    [HarmonyPatch(typeof(M_Level), nameof(M_Level.AddEnableLoadState))]
+    internal static class Patch_M_Level_AddEnableLoadState
+    {
+        private static void Postfix(M_Level __instance, string s) => LevelChain.NoteLoadState(__instance, s);
+    }
+
+    [HarmonyPatch(typeof(M_Level), nameof(M_Level.PlayLoadState))]
+    internal static class Patch_M_Level_PlayLoadState
+    {
+        private static bool Prefix(M_Level __instance, string s)
+        {
+            if (!Net.IsClient || !RunLifecycle.ClientFollowing) return true;
+            LevelChain.ClientPlayLoadState(__instance, s);
+            return false;
+        }
+    }
+
     [CriticalPatch]
     [HarmonyPatch(typeof(HandholdManager), nameof(HandholdManager.LoadHandholds))]
     internal static class Patch_HandholdManager_LoadHandholds

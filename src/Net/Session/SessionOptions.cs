@@ -14,6 +14,8 @@ namespace ClimbTogether.Networking.Session
         public string ModVersion = "0.0.0";
         public Func<uint> SchemaHash = MessageRegistry.SchemaHash;
         public Func<double> Clock = DefaultClock;
+        public Func<byte, uint> NextIdStart = _ => 0u;
+        public Action<uint> ApplyIdStart = _ => { };
 
         public Func<string> CanStart;
         public Func<string> DefaultJoinAddress = () => null;
@@ -27,6 +29,9 @@ namespace ClimbTogether.Networking.Session
         public int MalformedKickThreshold = 3;
         public double MalformedWindow = 10;
         public int MaxMessageBytes = 4 * 1024 * 1024;
+        public int ReliableFloodFactor = 4;
+        public double ReliableBurstSeconds = 30;
+        public int ReliableBurstMin = 256;
         public int MaxUnreliablePacketBytes = 64 * 1024;
         public bool PublishStats = true;
 

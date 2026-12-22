@@ -47,14 +47,14 @@ namespace ClimbTogether.Game.Interact
         }
 
 
-        internal struct PressState { public bool Active; public bool Mirror; public NetId Id; public int PressesBefore; }
+        internal struct PressState { public bool Active; public bool Mirror; public NetId Id; public int PressesBefore; public bool StateBefore; }
 
         internal static PressState BeforeButton(CL_Button b, byte impact = 0)
         {
             var st = default(PressState);
             if (!Net.Active || Net.Suppressed || !InteractScope.TryGetId(b, out var id)) return st;
             if (Computers.IsLocalOnly(b)) { Computers.LocalPresses++; return st; }
-            st.Active = true; st.Id = id; st.PressesBefore = Presses(b);
+            st.Active = true; st.Id = id; st.PressesBefore = Presses(b); st.StateBefore = StateOf(b);
             if (Net.IsClient)
             {
                 if (impact != 0) Net.Send(new ImpactPressMsg { Id = id, Kind = impact }, Target.Host);
@@ -77,17 +77,21 @@ namespace ClimbTogether.Game.Interact
             if (Net.IsHost && Presses(b) != st.PressesBefore)
             {
                 Presses_++;
-                Net.Send(Make(st.Id, b), Target.Others);
                 InteractReplay.Counted(st.Id, b);
+                Net.Send(Make(st.Id, b, st.StateBefore), Target.Others);
             }
         }
 
-        private static ButtonPress Make(NetId id, CL_Button b)
+        private static bool StateOf(CL_Button b) => b is CL_ToggleButton t && t.state;
+
+        private static ButtonPress Make(NetId id, CL_Button b, bool before)
         {
             var m = new ButtonPress { Id = id };
-            if (b is CL_ToggleButton t) { m.HasToggle = true; m.State = t.state; }
+            if (b is CL_ToggleButton t && t.state != before) { m.HasToggle = true; m.State = t.state; m.Count = Count(id); }
             return m;
         }
+
+        private static ushort Count(NetId id) => (ushort)Mathf.Min(InteractReplay.PressCount(id), ushort.MaxValue);
 
         private static void OnPress(ButtonPress m, MessageContext ctx)
         {
@@ -102,6 +106,18 @@ namespace ClimbTogether.Game.Interact
 
         internal static bool HostPress(NetId id, CL_Button b, byte sender, float range)
         {
+            if (TryHostPress(id, b, sender, range)) return true;
+            Refuse(id, b, sender);
+            return false;
+        }
+
+        internal static void Refuse(NetId id, CL_Button b, byte sender)
+        {
+            if (b is CL_ToggleButton t && !Computers.IsLocalOnly(b)) Net.Send(new ButtonPress { Id = id, HasToggle = true, State = t.state, Refused = true, Count = Count(id) }, Target.ToPeer(sender));
+        }
+
+        private static bool TryHostPress(NetId id, CL_Button b, byte sender, float range)
+        {
             bool lift = b != null && Lifts.IsLiftButton(b);
             if (b == null || !(b.CanInteract() || (lift && !Cooldown(b))) || !InteractScope.InRange(sender, b.transform.position, range)) { Denied++; return false; }
             if (HostOnlyTriggers.HostDenies(b)) { Denied++; return false; }
@@ -112,14 +128,16 @@ namespace ClimbTogether.Game.Interact
             if (doorSwitch && !DoorSwitches.HostMayPress(b, sender)) { Denied++; return false; }
             seal |= lift || doorSwitch;
             int before = Presses(b);
+            bool stateBefore = StateOf(b);
             using (InteractScope.Apply())
             {
                 try { b.Interact(); } catch (Exception e) { CtLog.Warn("[Buttons] host press: " + e.Message); }
             }
             if (Presses(b) == before) { Denied++; return false; }
             Relayed++;
-            Net.Send(Make(id, b), seal ? Target.Others : Target.AllExcept(sender));
             InteractReplay.Counted(id, b);
+            var m = Make(id, b, stateBefore);
+            Net.Send(m, seal || m.HasToggle ? Target.Others : Target.AllExcept(sender));
             return true;
         }
 
@@ -127,6 +145,7 @@ namespace ClimbTogether.Game.Interact
         {
             var b = InteractScope.Resolve<CL_Button>(m.Id);
             if (b == null || Computers.IsLocalOnly(b)) return;
+            if (m.HasToggle && b is CL_ToggleButton toggle) { ApplyToggle(m, toggle); return; }
             HostOnlyTriggers.OpenForHost(b);
             int pressesBefore = Presses(b);
             using (InteractScope.Apply())
@@ -134,16 +153,28 @@ namespace ClimbTogether.Game.Interact
                 try
                 {
                     Cooldown(b) = false;
-                    if (m.HasToggle && b is CL_ToggleButton t)
-                    {
-                        b.Interact();
-                        if (t.state != m.State) t.SetStateWithoutEvent(m.State);
-                    }
-                    else b.Interact();
+                    b.Interact();
                 }
                 catch (Exception e) { CtLog.Warn("[Buttons] remote press: " + e.Message); }
             }
             if (Presses(b) != pressesBefore) InteractReplay.Counted(m.Id, b);
+        }
+
+        private static void ApplyToggle(ButtonPress m, CL_ToggleButton t)
+        {
+            if (!m.Refused) HostOnlyTriggers.OpenForHost(t);
+            if (t.state != m.State)
+                using (InteractScope.Apply())
+                {
+                    try
+                    {
+                        if (m.Refused) Presses(t) = Mathf.Max(0, Presses(t) - 1);
+                        else { Cooldown(t) = false; t.Interact(); }
+                        if (t.state != m.State) t.SetState(m.State);
+                    }
+                    catch (Exception e) { CtLog.Warn("[Buttons] remote toggle: " + e.Message); }
+                }
+            InteractReplay.SetCount(m.Id, t, m.Count);
         }
 
 

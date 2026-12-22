@@ -67,12 +67,15 @@ namespace ClimbTogether.Game.Players
         private static bool _wipeOnRespawn;
         private static bool _unbound;
         private static float _nextRebind;
+        private const float MassRestoreWait = 5f;
+        private static float _massWaitSince = -1f;
 
         internal static int DisplayedLives => Net.IsHost && PendingLives != null ? PendingLives.Total : Lives.Total;
 
         internal static void RebindContinued()
         {
             if (!_unbound || !Net.IsHost || Time.unscaledTime < _nextRebind) return;
+            if (!MassSettled()) return;
             _nextRebind = Time.unscaledTime + 1f;
             bool left = false, changed = false;
             foreach (var e in Lives.Entries)
@@ -92,6 +95,15 @@ namespace ClimbTogether.Game.Players
             if (changed) SendLives(Target.Others);
         }
 
+        private static bool MassSettled()
+        {
+            if (DiskReload.Running) return false;
+            if (Entities.MassGate.SaveRestored) return true;
+            if (!WorldLoader.isLoaded) { _massWaitSince = -1f; return false; }
+            if (_massWaitSince < 0f) _massWaitSince = Time.time;
+            return Time.time - _massWaitSince >= MassRestoreWait;
+        }
+
         internal static void Reset() { Lives.Entries.Clear(); _run = uint.MaxValue; _wipeOnRespawn = false; _unbound = false; DiskReload.Reset(); }
 
         internal static void Tick()
@@ -105,6 +117,7 @@ namespace ClimbTogether.Game.Players
                 foreach (var e in PendingLives.Entries) { e.Level = 0; Lives.Entries.Add(e); }
                 _unbound = Lives.Entries.Count > 0;
                 _nextRebind = 0f;
+                _massWaitSince = -1f;
                 PendingLives = null; CtLog.Info($"[Saves] continued run: team disk lives {Lives.Total}");
             }
             SendLives(Target.Others);

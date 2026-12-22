@@ -10,6 +10,18 @@ namespace ClimbTogether.Game.World
     {
         public static bool MenuOpen { get; internal set; }
         internal static int LastUnpauseFrame = -1;
+
+        internal static void AdoptVanilla()
+        {
+            MenuOpen = false;
+            var gm = CL_GameManager.gMan;
+            if (gm == null || !gm.isPaused) return;
+            gm.isPaused = false;
+            AudioListener.pause = false;
+            CL_GameManager.SetTimescale(1f);
+            MenuOpen = gm.pauseMenu != null && gm.pauseMenu.activeInHierarchy && !CL_GameManager.runHasEnded;
+            CtLog.Info($"[World] pause: session started from the paused game; session pause takes over (menu {(MenuOpen ? "open" : "closed")})");
+        }
     }
 
     [HarmonyPatch(typeof(CL_GameManager), nameof(CL_GameManager.Pause))]
@@ -260,7 +272,7 @@ namespace ClimbTogether.Game.World
                 if (WorldPause.MenuOpen || Net.IsHost) SetLocal(WorldPause.MenuOpen);
                 else _nextReport = now + HeartbeatSeconds;
             }
-            if (Net.IsHost && _await.Count > 0 && !WorldPause.MenuOpen && Notices.HotkeyDown(KeyCode.P)) HostContinue();
+            if (Net.IsHost && _await.Count > 0 && !WorldPause.MenuOpen && !Notices.HotkeysBlocked && Notices.HotkeyDown(KeyCode.P)) HostContinue();
             if (Net.IsHost)
             {
                 if (now >= _nextHostTick)

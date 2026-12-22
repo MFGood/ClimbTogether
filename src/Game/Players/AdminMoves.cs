@@ -125,6 +125,7 @@ namespace ClimbTogether.Game.Players
             if (me == null || me != start || me.dead || !Net.Active || gen != _teleportGen) yield break;
             SwitchBranchTo(AnchorLevel(m));
             float yaw = YawTowards(s.Value, AnchorWorld(m) ?? s.Value + Vector3.forward);
+            Rejoin.EndGuard();
             me.Teleport(s.Value, Quaternion.Euler(0f, yaw, 0f));
             me.SetPlayerRotation(new Vector3(0f, yaw, 0f));
             LocalPlayerSync.ForceResend();

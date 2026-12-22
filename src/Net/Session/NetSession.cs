@@ -14,6 +14,7 @@ namespace ClimbTogether.Networking.Session
             public readonly OutStream Reliable = new OutStream(true);
             public readonly OutStream Unreliable = new OutStream(false);
             public readonly RateLimiter Rate = new RateLimiter();
+            public readonly RateLimiter ReliableRate = new RateLimiter();
             public int Malformed;
             public double MalformedSince;
             public byte Id => Info?.Id ?? NetConst.InvalidPeer;

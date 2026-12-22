@@ -90,9 +90,9 @@ namespace ClimbTogether.Game.Interact
     [NetMessage(MsgIds.InteractBase + 20, RateLimit = 20)]
     public struct ButtonPress : INetMessage
     {
-        public NetId Id; public bool HasToggle; public bool State;
-        public void Write(BitWriter w) { Id.Write(w); w.WriteBool(HasToggle); w.WriteBool(State); }
-        public void Read(BitReader r) { Id = NetId.Read(r); HasToggle = r.ReadBool(); State = r.ReadBool(); }
+        public NetId Id; public bool HasToggle; public bool State; public bool Refused; public ushort Count;
+        public void Write(BitWriter w) { Id.Write(w); w.WriteBool(HasToggle); if (!HasToggle) return; w.WriteBool(State); w.WriteBool(Refused); w.WriteUShort(Count); }
+        public void Read(BitReader r) { Id = NetId.Read(r); HasToggle = r.ReadBool(); if (!HasToggle) return; State = r.ReadBool(); Refused = r.ReadBool(); Count = r.ReadUShort(); }
     }
 
     [NetMessage(MsgIds.InteractBase + 21, RateLimit = 20)]

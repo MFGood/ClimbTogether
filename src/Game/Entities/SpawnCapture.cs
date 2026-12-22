@@ -249,9 +249,17 @@ namespace ClimbTogether.Game.Entities
             var all = PlayerRegistry.All;
             bool near = false;
             for (int i = 0; i < all.Count && !near; i++)
-                near = AIPlayer.Placed(all[i]) && Vector3.Distance(all[i].Position, __instance.transform.position) <= __instance.playerProximitySpawnRadius;
+                near = AIPlayer.Placed(all[i]) && (__instance.needLineOfSight ? Sees(__instance, all[i])
+                    : Vector3.Distance(all[i].Position, __instance.transform.position) <= __instance.playerProximitySpawnRadius);
             __result = near;
             return false;
+        }
+
+        private static bool Sees(ENV_TickEggSack sack, NetPlayer p)
+        {
+            var go = p.TargetObject;
+            if (go == null && p.IsLocal && ENT_Player.GetPlayer() != null) go = ENT_Player.GetPlayer().gameObject;
+            return go != null && sack.sight != null && sack.sight.CanSeeTarget(go.transform, true);
         }
     }
 

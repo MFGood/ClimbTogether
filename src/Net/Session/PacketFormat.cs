@@ -165,11 +165,11 @@ namespace ClimbTogether.Networking.Session
         private struct Bucket { public double Tokens; public double Last; }
         private readonly Dictionary<ushort, Bucket> _buckets = new Dictionary<ushort, Bucket>();
 
-        public bool Allow(ushort id, int ratePerSecond, double now)
+        public bool Allow(ushort id, double ratePerSecond, double burst, double now)
         {
             if (ratePerSecond <= 0) return true;
-            if (!_buckets.TryGetValue(id, out var b)) b = new Bucket { Tokens = ratePerSecond, Last = now };
-            b.Tokens = Math.Min(ratePerSecond, b.Tokens + Math.Max(0, now - b.Last) * ratePerSecond);
+            if (!_buckets.TryGetValue(id, out var b)) b = new Bucket { Tokens = burst, Last = now };
+            b.Tokens = Math.Min(burst, b.Tokens + Math.Max(0, now - b.Last) * ratePerSecond);
             b.Last = now;
             bool ok = b.Tokens >= 1.0;
             if (ok) b.Tokens -= 1.0;

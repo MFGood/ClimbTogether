@@ -52,7 +52,10 @@ namespace ClimbTogether.Networking
         private static readonly List<Entry> _applyQueue = new List<Entry>();
         private static readonly List<KeyValuePair<NetId, byte>> _needState = new List<KeyValuePair<NetId, byte>>();
         private static readonly BitWriter _scratch = new BitWriter(256);
+        private const uint DynamicIdGap = 4096;
         private static uint _dynHighWater;
+        private static readonly uint[] _slotCounters = new uint[NetConst.MaxPlayers];
+        private static readonly bool[] _slotUsed = new bool[NetConst.MaxPlayers];
         private static int _tickId;
 
 
@@ -186,6 +189,7 @@ namespace ClimbTogether.Networking
             _pending.Clear(); _applyQueue.Clear(); _needState.Clear();
             foreach (var e in _entries.Values) { e.RelayData = null; e.ReliableLast = null; e.LastApplied = double.NegativeInfinity; }
             _lastNetTick = 0; _lastHousekeeping = 0;
+            ResetSlots();
             ReplStats.Reset();
         }
 
@@ -194,6 +198,38 @@ namespace ClimbTogether.Networking
             ResetAll();
             _channels.Clear(); _syncedPeers.Clear();
             _dynHighWater = 0; _dynCounter = 0;
+            ResetSlots();
+        }
+
+        private static void ResetSlots()
+        {
+            Array.Clear(_slotCounters, 0, _slotCounters.Length);
+            Array.Clear(_slotUsed, 0, _slotUsed.Length);
+        }
+
+        internal static uint NextSlotStart(byte peer)
+        {
+            if (peer >= _slotCounters.Length) return 0;
+            if (_slotUsed[peer]) _slotCounters[peer] += DynamicIdGap;
+            _slotUsed[peer] = true;
+            if (_slotCounters[peer] > NetId.MaxDynamicCounter - DynamicIdGap)
+            {
+                CtLog.Warn($"Dynamic ids of slot {peer} ran out; starting over");
+                _slotCounters[peer] = 0;
+            }
+            return _slotCounters[peer];
+        }
+
+        internal static void NoteSlotId(NetId id)
+        {
+            byte owner = id.DynamicOwner;
+            if (id.IsDynamic && owner < _slotCounters.Length && id.DynamicCounter > _slotCounters[owner]) _slotCounters[owner] = id.DynamicCounter;
+        }
+
+        internal static void StartDynamicIdsAt(uint counter)
+        {
+            _dynCounter = counter;
+            _dynHighWater = counter;
         }
 
         internal static void OnPeerLeft(byte peer)

@@ -35,15 +35,16 @@ namespace ClimbTogether.Game.Players
         public static RemotePlayer GetOrAdd(byte peer)
         {
             if (peer == Net.LocalPeer || peer >= NetConst.MaxPlayers * 4) return null;
+            var info = Net.GetPeer(peer);
             if (!All.TryGetValue(peer, out var rp))
             {
+                if (info == null) return null;
                 rp = new RemotePlayer { Peer = peer };
                 All[peer] = rp;
                 var e = PlayerRegistry.GetOrAdd(peer, false);
                 e.Alive = true;
                 e.Level = LevelSpace.NoLevel;
             }
-            var info = Net.GetPeer(peer);
             if (info != null && !string.IsNullOrEmpty(info.Name)) rp.Name = info.Name;
             if (string.IsNullOrEmpty(rp.Name)) rp.Name = "Player " + (peer + 1);
             var entry = PlayerRegistry.Get(peer);

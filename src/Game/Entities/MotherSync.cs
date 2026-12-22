@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ClimbTogether.Networking;
 using HarmonyLib;
 using UnityEngine;
@@ -21,7 +22,63 @@ namespace ClimbTogether.Game.Entities
             if (CommandLine.Has("-ct-no-mothersync")) Disabled = true;
         }
 
-        internal static void Clear() => _offender = NetConst.InvalidPeer;
+        private static readonly HashSet<uint> _pending = new HashSet<uint>();
+
+        internal static void Clear() { _offender = NetConst.InvalidPeer; _pending.Clear(); }
+
+        internal static void WriteJoin(BitWriter w)
+        {
+            var angry = new List<uint>();
+            if (!Disabled)
+                foreach (var m in UnityEngine.Object.FindObjectsByType<DEN_Mother>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                    if (m != null && m.angry && StaticIds.TryGet(m.transform, out var id) && id.IsStatic) angry.Add(id.Value);
+            w.WriteVarUInt((uint)angry.Count);
+            foreach (var v in angry) w.WriteVarUInt(v);
+        }
+
+        internal static void ReadJoin(BitReader r)
+        {
+            uint n = r.ReadVarUInt();
+            if (n > 100000) { r.MarkOverflow(); return; }
+            for (uint i = 0; i < n && !r.Overflow; i++) _pending.Add(r.ReadVarUInt());
+            if (!r.Overflow) ApplyPending();
+        }
+
+        internal static void OnLevelIndexed(ushort level, Transform root) { if (_pending.Count > 0) ApplyPending(); }
+
+        private static void ApplyPending()
+        {
+            if (Disabled) { _pending.Clear(); return; }
+            foreach (var v in new List<uint>(_pending))
+            {
+                if (!StaticIds.TryResolve(new NetId(v), out var t) || t == null) continue;
+                _pending.Remove(v);
+                var mother = t.GetComponent<DEN_Mother>();
+                if (mother == null || mother.angry) continue;
+                Applied++;
+                ForceEnrage(mother, false);
+                CtLog.Info($"[Entities] mother was enraged before this level was ready here: angry here too = {mother.angry}");
+            }
+        }
+
+        private static void ForceEnrage(DEN_Mother mother, bool crush)
+        {
+            _applying = true;
+            try
+            {
+                mother.Enrage(crush);
+                if (!mother.angry)
+                {
+                    mother.EndFocus();
+                    bool could = mother.canAnger;
+                    mother.canAnger = true;
+                    mother.Enrage(crush);
+                    mother.canAnger = could || mother.canAnger;
+                }
+            }
+            catch (Exception e) { CtLog.Warn("[Entities] mother anger: " + e.Message); }
+            finally { _applying = false; }
+        }
 
         internal static void BeforeGrubKill(DEN_SlugGrub grub, string type, Damageable.DamageInfo info)
         {
@@ -51,26 +108,17 @@ namespace ClimbTogether.Game.Entities
         {
             if (ctx.IsLocal || Disabled) return;
             if (!ctx.FromHost && m.Crush && m.Offender != ctx.Sender) m.Offender = ctx.Sender;
-            if (!StaticIds.TryResolve(m.Id, out var t) || t == null) { Ignored++; return; }
+            if (!StaticIds.TryResolve(m.Id, out var t) || t == null)
+            {
+                if (Net.IsClient && m.Id.IsStatic) _pending.Add(m.Id.Value);
+                Ignored++;
+                return;
+            }
             var mother = t.GetComponent<DEN_Mother>();
             if (mother == null || mother.angry) { Ignored++; return; }
             Applied++;
             _offender = m.Crush ? m.Offender : NetConst.InvalidPeer;
-            _applying = true;
-            try
-            {
-                mother.Enrage(m.Crush);
-                if (!mother.angry)
-                {
-                    mother.EndFocus();
-                    bool could = mother.canAnger;
-                    mother.canAnger = true;
-                    mother.Enrage(m.Crush);
-                    mother.canAnger = could || mother.canAnger;
-                }
-            }
-            catch (Exception e) { CtLog.Warn("[Entities] mother anger: " + e.Message); }
-            finally { _applying = false; }
+            ForceEnrage(mother, m.Crush);
             CtLog.Info($"[Entities] mother enraged by #{m.Offender} on #{ctx.Sender} (crush={m.Crush}): angry here too = {mother.angry}");
         }
 
@@ -116,6 +164,20 @@ namespace ClimbTogether.Game.Entities
             if (__instance == null || __state || !__instance.angry) return;
             try { MotherSync.OnEnraged(__instance, __0); }
             catch (Exception e) { CtLog.Warn("[Entities] mother enrage: " + e.Message); }
+        }
+
+        [HarmonyPatch(typeof(DEN_Mother), nameof(DEN_Mother.Start))]
+        [HarmonyPostfix]
+        private static void StartPostfix(DEN_Mother __instance)
+        {
+            if (Net.Active && !MotherSync.Disabled && __instance.angry) __instance.animator.SetBool("Angry", true);
+        }
+
+        [HarmonyPatch(typeof(DEN_Mother), nameof(DEN_Mother.SetCanTrade))]
+        [HarmonyPrefix]
+        private static void SetCanTradePrefix(DEN_Mother __instance, ref bool __0)
+        {
+            if (Net.Active && !MotherSync.Disabled && __instance.angry) __0 = false;
         }
 
         [HarmonyPatch(typeof(DEN_Mother), nameof(DEN_Mother.KillPlayer))]

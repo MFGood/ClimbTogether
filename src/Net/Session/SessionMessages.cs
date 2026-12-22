@@ -68,11 +68,12 @@ namespace ClimbTogether.Networking.Session
     {
         public byte YourId;
         public double HostTime;
+        public uint IdStart;
         public List<PeerEntry> Peers;
 
         public void Write(BitWriter w)
         {
-            w.WriteByte(YourId); w.WriteDouble(HostTime);
+            w.WriteByte(YourId); w.WriteDouble(HostTime); w.WriteVarUInt(IdStart);
             int n = Peers?.Count ?? 0;
             w.WriteByte((byte)n);
             for (int i = 0; i < n; i++) Peers[i].Write(w);
@@ -80,7 +81,7 @@ namespace ClimbTogether.Networking.Session
 
         public void Read(BitReader r)
         {
-            YourId = r.ReadByte(); HostTime = r.ReadDouble();
+            YourId = r.ReadByte(); HostTime = r.ReadDouble(); IdStart = r.ReadVarUInt();
             int n = r.ReadByte();
             if (n > NetConst.MaxPlayers) { Peers = new List<PeerEntry>(); r.ReadBytes(-1); return; }
             Peers = new List<PeerEntry>(n);

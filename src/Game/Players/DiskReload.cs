@@ -159,7 +159,7 @@ namespace ClimbTogether.Game.Players
             DeathFlow.AssignAllDead(id, s.Local, s.LocalYaw, true);
 
             float t1 = Time.realtimeSinceStartup;
-            while (DeathFlow.HostDeadCount > 0 && Time.realtimeSinceStartup - t1 < RespawnWait && Net.IsHost && gen == _gen) yield return null;
+            while (DeathFlow.TeamRevivePending && Time.realtimeSinceStartup - t1 < RespawnWait && Net.IsHost && gen == _gen) yield return null;
             if (gen != _gen) yield break;
             ReleaseMass(s);
             Running = false;

@@ -324,9 +324,9 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             _removed.Clear();
             foreach (var (item, uid) in list)
             {
-                if (item == null || item.hasBeenDestroyed) { _dirty = true; continue; }
+                if (item == null || (item.hasBeenDestroyed && Spectator.IsOutOfPlay(Player))) continue;
                 _takes[uid] = item;
-                CtLog.Info($"[CoopPerks] Entangled Pouch: taking {item.prefabName} out");
+                CtLog.Info($"[CoopPerks] Entangled Pouch: {(item.hasBeenDestroyed ? $"{item.prefabName} was used up straight from the pouch" : $"taking {item.prefabName} out")}");
                 EntangledStore.Take(uid);
             }
             ApplyWeights();
@@ -871,9 +871,15 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         }
     }
 
-    [HarmonyPatch(typeof(ENT_Player.SaveData), nameof(ENT_Player.SaveData.LoadDataIntoPlayer))]
+    [HarmonyPatch]
     internal static class Patch_PlayerLoad_KeepEntangled
     {
+        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(ENT_Player.SaveData), nameof(ENT_Player.SaveData.LoadDataIntoPlayer));
+            yield return AccessTools.Method(typeof(Inventory), "ClearInventory");
+        }
+
         private static void Prefix(out bool __state)
         {
             __state = PerkModule_EntangledPouch.Local != null;

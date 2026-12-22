@@ -79,10 +79,11 @@ namespace ClimbTogether.Game.Players
         public static string LastRestore = "-";
 
         private static float _guardUntil, _guardOffset;
-        private static Vector3 _guardPos;
+        private static Vector3 _guardPos, _guardLast;
         private static Quaternion _guardRot;
         private static int _guardFixes;
-        internal static bool Restoring;
+        internal static bool Restoring, Capturing;
+        private const float GuardSeconds = 4f, GuardRadius = 6f;
 
         internal static void Bind()
         {
@@ -377,6 +378,7 @@ namespace ClimbTogether.Game.Players
             rec.Health = p.health; rec.MaxHealth = p.maxHealth;
             if (withState)
             {
+                Capturing = true;
                 try
                 {
                     var sd = new ENT_Player.SaveData();
@@ -385,6 +387,7 @@ namespace ClimbTogether.Game.Players
                     rec.Summary = Summarize(p);
                 }
                 catch (Exception e) { CtLog.Warn("[Rejoin] capture: " + e.Message); rec.StateJson = ""; }
+                finally { Capturing = false; }
             }
             return rec;
         }
@@ -485,16 +488,18 @@ namespace ClimbTogether.Game.Players
             }
             Vector3? spot = null;
             string where = "";
+            ushort branchLevel = LevelSpace.NoLevel;
             if (rec.Level != 0 && LevelSpace.TryGetLevel(rec.Level, out var t) && t != null && t.gameObject.activeInHierarchy
                 && LevelSpace.TryToWorld(rec.Level, new Vector3(rec.X, rec.Y, rec.Z), out var w))
             {
-                spot = w; where = $"its place in level {rec.Level} {rec.LevelName}";
+                spot = w; branchLevel = rec.Level; where = $"its place in level {rec.Level} {rec.LevelName}";
             }
             else if (rec.Level == 0 || rec.Level >= AreaRules.ChamberMin || waited > 20f)
             {
                 var anchor = AnchorPlayer();
                 if (anchor != null)
                 {
+                    branchLevel = PlayerRegistry.Get(anchor.Peer)?.Level ?? LevelSpace.NoLevel;
                     spot = SpawnPlacement.TryStandNear(anchor.WorldPos + Quaternion.Euler(0f, anchor.Current.Yaw, 0f) * Vector3.forward * 1.2f, out var pivot, out _) ? pivot : anchor.WorldPos + Vector3.up * 0.3f;
                     where = rec.Level == 0 ? $"next to {anchor.Name} (continued run: levels were rebuilt)" : rec.Level >= AreaRules.ChamberMin ? $"next to {anchor.Name} (left from a chamber)" : $"next to {anchor.Name} (level {rec.Level} never became active here)";
                 }
@@ -502,6 +507,7 @@ namespace ClimbTogether.Game.Players
             }
             if (spot == null) return;
             _pending = null;
+            AdminMoves.SwitchBranchTo(branchLevel);
             Apply(p, rec, spot.Value, where);
         }
 
@@ -537,7 +543,7 @@ namespace ClimbTogether.Game.Players
                 p.Teleport(world, rot);
                 p.SetPlayerRotation(new Vector3(0f, rec.Yaw, 0f));
                 PlayerAccess.SetCamY(p, rec.Pitch < 0f ? rec.Pitch + 360f : rec.Pitch);
-                _guardPos = world; _guardRot = rot; _guardUntil = Time.unscaledTime + 15f; _guardFixes = 0; _guardOffset = LevelSpace.WorldOffset().y;
+                _guardPos = _guardLast = world; _guardRot = rot; _guardUntil = Time.unscaledTime + GuardSeconds; _guardFixes = 0; _guardOffset = LevelSpace.WorldOffset().y;
             }
             catch (Exception e) { CtLog.Error("[Rejoin] applying the host's record", e); }
             finally { Restoring = false; }
@@ -599,13 +605,26 @@ namespace ClimbTogether.Game.Players
             var p = ENT_Player.playerObject;
             if (Spectator.IsOutOfPlay(p)) { _guardUntil = 0f; return; }
             FollowOrigin();
-            float d = (p.transform.position - _guardPos).magnitude;
-            if (d > 6f && _guardFixes < 3)
+            var pos = p.transform.position;
+            float step = (pos - _guardLast).magnitude;
+            float d = (pos - _guardPos).magnitude;
+            _guardLast = pos;
+            if (d <= GuardRadius) return;
+            if (step <= 3f + 40f * Time.deltaTime) { EndGuard(); return; }
+            if (_guardFixes < 3)
             {
                 _guardFixes++;
                 CtLog.Warn($"[Rejoin] the player was moved {d:F1} m away from the restored place right after the restore ({p.transform.position}); putting it back");
                 p.Teleport(_guardPos, _guardRot);
+                _guardLast = _guardPos;
             }
+        }
+
+        internal static void EndGuard()
+        {
+            if (_guardUntil <= 0f) return;
+            _guardUntil = 0f;
+            CtLog.Info($"[Rejoin] position guard released ({_guardFixes} corrections)");
         }
 
         private static void FollowOrigin()
@@ -613,6 +632,7 @@ namespace ClimbTogether.Game.Players
             float off = LevelSpace.WorldOffset().y;
             if (off == _guardOffset) return;
             _guardPos.y += off - _guardOffset;
+            _guardLast.y += off - _guardOffset;
             _guardOffset = off;
         }
 
@@ -642,6 +662,15 @@ namespace ClimbTogether.Game.Players
     }
 
     public static class RejoinDebug { public static string Describe() => Rejoin.Describe(); }
+
+    [HarmonyPatch(typeof(Item), nameof(Item.GetClone))]
+    internal static class Patch_Item_GetClone_RejoinCapture
+    {
+        private static void Prefix(ref bool copyNonDataFromItemAsset)
+        {
+            if (Rejoin.Capturing) copyNonDataFromItemAsset = false;
+        }
+    }
 
     [HarmonyPatch(typeof(ENT_Player), nameof(ENT_Player.Kill), new[] { typeof(string), typeof(Damageable.DamageInfo) })]
     internal static class Patch_ENT_Player_Kill_JoinShield

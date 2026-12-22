@@ -65,8 +65,36 @@ namespace ClimbTogether.Game.Economy
         {
             var list = new List<KeyValuePair<byte, string>>(_remoteSummary) { new KeyValuePair<byte, string>(Net.LocalPeer, LocalSummary()) };
             w.WriteVarUInt((uint)list.Count);
-            foreach (var kv in list) { w.WriteByte(kv.Key); w.WriteString(kv.Value ?? "", 4096); }
+            foreach (var kv in list) { w.WriteByte(kv.Key); w.WriteString(kv.Value ?? "", 4096); WriteStacks(w, kv.Key == Net.LocalPeer ? LocalStacks() : _remoteStacks.TryGetValue(kv.Key, out var st) ? st : null); }
             SharedPerkEffects.WriteJoin(w);
+        }
+
+        private static Dictionary<string, int> LocalStacks()
+        {
+            var stacks = new Dictionary<string, int>();
+            var p = ENT_Player.GetPlayer();
+            if (p == null || p.perks == null) return stacks;
+            foreach (var perk in p.perks) if (perk != null && !string.IsNullOrEmpty(perk.id)) stacks[perk.id] = perk.stackAmount;
+            return stacks;
+        }
+
+        private const int MaxStacks = 256;
+
+        private static void WriteStacks(BitWriter w, Dictionary<string, int> stacks)
+        {
+            int n = stacks == null ? 0 : Math.Min(stacks.Count, MaxStacks);
+            w.WriteVarUInt((uint)n);
+            if (n == 0) return;
+            foreach (var kv in stacks) { if (n-- <= 0) break; w.WriteString(kv.Key, 96); w.WriteByte((byte)Mathf.Clamp(kv.Value, 0, 255)); }
+        }
+
+        private static Dictionary<string, int> ReadStacks(BitReader r)
+        {
+            var stacks = new Dictionary<string, int>();
+            uint n = r.ReadVarUInt();
+            if (n > MaxStacks) { r.MarkOverflow(); return stacks; }
+            for (uint i = 0; i < n && !r.Overflow; i++) { string id = r.ReadString(96); byte s = r.ReadByte(); if (!string.IsNullOrEmpty(id)) stacks[id] = s; }
+            return stacks;
         }
 
         private static void ReadJoin(BitReader r)
@@ -76,9 +104,11 @@ namespace ClimbTogether.Game.Economy
             {
                 byte peer = r.ReadByte();
                 string s = r.ReadString(4096);
+                var stacks = ReadStacks(r);
                 if (r.Overflow) return;
                 if (peer == Net.LocalPeer || peer >= NetConst.MaxPlayers) continue;
                 SetSummary(peer, s);
+                _remoteStacks[peer] = stacks;
             }
             if (r.Overflow) return;
             SharedPerkEffects.ReadJoin(r);

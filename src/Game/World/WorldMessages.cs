@@ -14,6 +14,7 @@ namespace ClimbTogether.Game.World
         public bool Pausing;
         public int LevelSeed;
         public int SafeAreaId;
+        public List<string> LoadStates;
 
         public ushort NetLevel => LevelChain.ToNetLevel(Id);
 
@@ -26,6 +27,9 @@ namespace ClimbTogether.Game.World
             w.WriteBool(Flipped); w.WriteBool(FlipCalled); w.WriteBool(StopLevel); w.WriteBool(Pausing);
             w.WriteInt(LevelSeed);
             w.WriteVarInt(SafeAreaId);
+            int n = LoadStates == null ? 0 : Mathf.Min(LoadStates.Count, MaxLoadStates);
+            w.WriteVarUInt((uint)n);
+            for (int i = 0; i < n; i++) w.WriteString(LoadStates[i] ?? "", 128);
         }
 
         public static ChainEntry Read(BitReader r)
@@ -40,10 +44,13 @@ namespace ClimbTogether.Game.World
             e.Flipped = r.ReadBool(); e.FlipCalled = r.ReadBool(); e.StopLevel = r.ReadBool(); e.Pausing = r.ReadBool();
             e.LevelSeed = r.ReadInt();
             e.SafeAreaId = r.ReadVarInt();
+            uint n = r.ReadVarUInt();
+            if (n > MaxLoadStates) { r.MarkOverflow(); return e; }
+            for (uint i = 0; i < n && !r.Overflow; i++) (e.LoadStates ??= new List<string>()).Add(r.ReadString(128));
             return e;
         }
 
-        public override string ToString() => $"#{Id} {Level} [{Region}/{SubRegion}] flip={(Flipped ? 1 : 0)}{(FlipCalled ? "" : "(n0)")} seed={LevelSeed}";
+        public override string ToString() => $"#{Id} {Level} [{Region}/{SubRegion}] flip={(Flipped ? 1 : 0)}{(FlipCalled ? "" : "(n0)")} seed={LevelSeed}{(LoadStates != null ? " states=" + string.Join(",", LoadStates) : "")}";
 
         public static void WriteList(BitWriter w, List<ChainEntry> list)
         {
@@ -62,6 +69,7 @@ namespace ClimbTogether.Game.World
         }
 
         public const int MaxEntries = 512;
+        public const int MaxLoadStates = 16;
     }
 
     public sealed class ChainChunk
@@ -101,6 +109,23 @@ namespace ClimbTogether.Game.World
         }
     }
 
+    public sealed class BranchSnapshot
+    {
+        public const int Max = 32;
+        public BranchCreatedMsg Created;
+        public ChainChunk Chunk;
+
+        public void Write(BitWriter w) { Created.Write(w); w.WriteBool(Chunk != null); Chunk?.Write(w); }
+
+        public static BranchSnapshot Read(BitReader r)
+        {
+            var s = new BranchSnapshot();
+            s.Created.Read(r);
+            s.Chunk = r.ReadBool() ? ChainChunk.Read(r) : null;
+            return s;
+        }
+    }
+
 
     [NetMessage(MsgIds.WorldBase + 0, HostOnly = true)]
     public struct RunStartMsg : INetMessage
@@ -108,6 +133,9 @@ namespace ClimbTogether.Game.World
         public SessionConfig Config;
         public bool AlreadyRunning;
         public ChainChunk Initial;
+        public bool PartialRoot;
+        public string HostBranch;
+        public List<BranchSnapshot> Branches;
 
         public void Write(BitWriter w)
         {
@@ -115,6 +143,11 @@ namespace ClimbTogether.Game.World
             w.WriteBool(AlreadyRunning);
             w.WriteBool(Initial != null);
             Initial?.Write(w);
+            w.WriteBool(PartialRoot);
+            w.WriteString(HostBranch ?? "", 128);
+            int n = Branches == null ? 0 : Mathf.Min(Branches.Count, BranchSnapshot.Max);
+            w.WriteVarUInt((uint)n);
+            for (int i = 0; i < n; i++) Branches[i].Write(w);
         }
 
         public void Read(BitReader r)
@@ -122,6 +155,12 @@ namespace ClimbTogether.Game.World
             Config = SessionConfig.Read(r);
             AlreadyRunning = r.ReadBool();
             Initial = r.ReadBool() ? ChainChunk.Read(r) : null;
+            PartialRoot = r.ReadBool();
+            HostBranch = r.ReadString(128);
+            Branches = new List<BranchSnapshot>();
+            uint n = r.ReadVarUInt();
+            if (n > BranchSnapshot.Max) { r.MarkOverflow(); return; }
+            for (uint i = 0; i < n && !r.Overflow; i++) Branches.Add(BranchSnapshot.Read(r));
         }
     }
 

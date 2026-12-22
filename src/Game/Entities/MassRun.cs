@@ -41,10 +41,15 @@ namespace ClimbTogether.Game.Entities
             for (int i = 0; i < died.Count; i++)
             {
                 Forgotten++;
-                MassGate.ForgetPeer(died[i]);
-                MassLevels.ForgetPeer(died[i]);
+                var gone = PlayerRegistry.Get(died[i]);
+                if (gone == null) MassControl.ForgetPeer(died[i]);
+                else
+                {
+                    MassGate.KeepPeer(died[i], Away(gone));
+                    MassLevels.KeepPeer(died[i]);
+                }
                 _forgotten.Add(died[i]);
-                CtLog.Info($"[Entities] mass: forgot the location state of #{died[i]} (dead or gone)");
+                CtLog.Info($"[Entities] mass: {(gone == null ? "forgot the location state of" : "set aside the location state of dead")} #{died[i]}");
             }
             if (_forgotten.Count == 0) return;
             for (int i = 0; i < all.Count; i++)
@@ -66,11 +71,14 @@ namespace ClimbTogether.Game.Entities
                 float d = (o.Position - p.Position).sqrMagnitude;
                 if (d < best) { best = d; src = o; }
             }
-            if (src == null) return;
-            bool copied = MassGate.Inherit(p.Peer, src.Peer);
-            MassLevels.Inherit(p.Peer, src.Peer);
-            CtLog.Info($"[Entities] mass: {p} is alive again and takes the mass state of {src} ({UnityEngine.Mathf.Sqrt(best):0} m away){(copied ? "" : ": nothing set there")}");
-            if (copied) MassGate.Enforce(DEN_DeathFloor.instance, MassControl.ChaseTarget(), "revive of " + p);
+            bool copied = src != null && MassGate.Inherit(p.Peer, src.Peer);
+            if (src != null) MassLevels.Inherit(p.Peer, src.Peer);
+            bool restored = false;
+            if (copied) { MassGate.DropKept(p.Peer); MassLevels.DropKept(p.Peer); }
+            else { restored = MassGate.RestoreKept(p.Peer); MassLevels.RestoreKept(p.Peer); }
+            CtLog.Info($"[Entities] mass: {p} is alive again and takes " +
+                       (copied ? $"the mass state of {src} ({UnityEngine.Mathf.Sqrt(best):0} m away)" : restored ? "its own mass state from before the death" : "the session state (nothing else recorded)"));
+            if (copied || restored) MassGate.Enforce(DEN_DeathFloor.instance, MassControl.ChaseTarget(), "revive of " + p);
         }
 
 

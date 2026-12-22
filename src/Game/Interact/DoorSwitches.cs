@@ -515,7 +515,7 @@ namespace ClimbTogether.Game.Interact
         public override int Order => 39;
         public override void Init() => DoorSwitches.Init();
         public override void Update() { if (Net.IsHost) DoorSwitches.TickHost(); }
-        public override void OnSessionStarted() => DoorSwitches.Reset();
+        public override void OnSessionStarted() => DoorSwitches.Reindex();
         public override void OnSessionEnded(string reason) => DoorSwitches.Reset();
         public override void OnSceneLoaded(string sceneName) => DoorSwitches.Reindex();
     }

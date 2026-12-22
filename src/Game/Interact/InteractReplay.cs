@@ -123,6 +123,11 @@ namespace ClimbTogether.Game.Interact
             if (Net.IsHost) WorldStates.Record(b, WorldStateKind.ButtonPresses, n);
         }
 
+        public static void SetCount(NetId id, CL_Button b, int n)
+        {
+            if (id.IsStatic && Ledgered(b)) Presses[id] = n;
+        }
+
         public static int PressCount(NetId id) => Presses.TryGetValue(id, out var n) ? n : 0;
 
 

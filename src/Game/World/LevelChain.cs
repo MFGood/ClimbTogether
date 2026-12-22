@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using ClimbTogether.Game.Entities;
+using ClimbTogether.Game.Interact;
 using ClimbTogether.Networking;
 using UnityEngine;
 using BranchInfo = WorldLoader.BranchInfo;
@@ -23,6 +25,7 @@ namespace ClimbTogether.Game.World
         public bool ApplyAnchor;
         public Vector3 AnchorPos;
         public Quaternion AnchorRot;
+        public List<string> LoadStates;
     }
 
     internal sealed class ForcedGen
@@ -49,6 +52,10 @@ namespace ClimbTogether.Game.World
         public static bool HostResetPending;
         public static readonly List<(ushort id, uint hash)> PendingHashes = new List<(ushort, uint)>();
         public static int Mismatches;
+
+        private static readonly List<BranchSnapshot> _initialBranches = new List<BranchSnapshot>();
+        private static string _initialHostBranch = "";
+        private static bool _rootMissing;
 
         public static IReadOnlyDictionary<ushort, LevelRec> Indexed => _byNet;
 
@@ -289,9 +296,50 @@ namespace ClimbTogether.Game.World
             yield return ForcedGenerate(wl, branch, chunk);
             if (isRoot && !InitialGenDone)
             {
+                if (_initialBranches.Count > 0) yield return BuildInitialBranches(wl);
                 InitialGenDone = true;
                 RunLifecycle.OnClientWorldBuilt();
             }
+        }
+
+        internal static void SetInitialBranches(List<BranchSnapshot> branches, string hostBranch, bool rootMissing)
+        {
+            _initialBranches.Clear();
+            if (branches != null) _initialBranches.AddRange(branches);
+            _initialHostBranch = hostBranch ?? "";
+            _rootMissing = rootMissing;
+        }
+
+        private static IEnumerator BuildInitialBranches(WorldLoader wl)
+        {
+            var list = _initialBranches.ToArray();
+            string hostBranch = _initialHostBranch;
+            _initialBranches.Clear();
+            _initialHostBranch = "";
+            foreach (var s in list)
+            {
+                if (s.Chunk == null || s.Chunk.Entries.Count == 0) { BranchSync.Stash(s.Created); continue; }
+                Pending.Insert(0, (s.Chunk, Time.realtimeSinceStartup));
+                if (!BranchSync.ApplySnapshot(s.Created))
+                {
+                    Pending.RemoveAll(p => p.chunk == s.Chunk);
+                    CtLog.Warn($"[World] side branch {s.Created.BranchId} of the host cannot be built here (generator {s.Created.Generator})");
+                    continue;
+                }
+                float t0 = Time.realtimeSinceStartup;
+                while (true)
+                {
+                    yield return null;
+                    var b = BranchSync.FindBranch(wl, s.Created.BranchId);
+                    if (b == null || (b.levelTracker.Count > 0 && GenRunning == 0 && !WorldAccess.WorldLoaderLoading(wl))) break;
+                    if (Time.realtimeSinceStartup - t0 > 30f) { CtLog.Warn($"[World] side branch {s.Created.BranchId} did not finish building"); break; }
+                }
+            }
+            if (hostBranch.Length == 0) yield break;
+            var host = BranchSync.FindBranch(wl, hostBranch);
+            if (host == null || host == wl.currentBranch || host.levelTracker.Count == 0) yield break;
+            CtLog.Info($"[World] the host is in side branch {host.id}: starting there");
+            wl.ChangeBranch(host);
         }
 
         private static ChainChunk TakeChunkFor(bool isRoot, ushort parentKey, bool mergeRoot)
@@ -335,6 +383,12 @@ namespace ClimbTogether.Game.World
             if (idx < 0) return;
             var chunk = Pending[idx].chunk;
             Pending.RemoveAt(idx);
+            if (chunk.Reset) _rootMissing = false;
+            else if (_rootMissing && chunk.PrevId >= 0 && FindByGameId(wl, chunk.PrevId) == null)
+            {
+                CtLog.Warn($"[World] chunk after level #{chunk.PrevId} belongs to a path this client joined without; ignored");
+                return;
+            }
 
             BranchInfo branch;
             if (chunk.Reset)
@@ -374,7 +428,7 @@ namespace ClimbTogether.Game.World
             var gen = new ForcedGen
             {
                 Branch = branch, Chunk = chunk, Queue = new Queue<ChainEntry>(entries),
-                First = branch.levelTracker != null && branch.levelTracker.Count == 0 && branch.parentLevel == null,
+                First = branch.levelTracker != null && branch.levelTracker.Count == 0,
             };
             var p = new GenerationParameters { generationType = GenerationParameters.GenerationType.replace, preloadLevels = holders };
             _passThrough.Add(p);
@@ -465,6 +519,39 @@ namespace ClimbTogether.Game.World
                 lvl.SetFlipped(e.Flipped);
             }
             rec.FlipApplied = true;
+            if (e.LoadStates != null) foreach (var s in e.LoadStates) lvl.AddEnableLoadState(s);
+        }
+
+        public static void NoteLoadState(M_Level lvl, string s)
+        {
+            var rec = Rec(lvl);
+            if (rec == null || string.IsNullOrEmpty(s) || lvl.loadStates == null || !lvl.loadStates.Exists(x => x != null && x.name == s)) return;
+            if (rec.LoadStates == null) rec.LoadStates = new List<string>();
+            if (!rec.LoadStates.Contains(s)) rec.LoadStates.Add(s);
+        }
+
+        public static void ClientPlayLoadState(M_Level lvl, string s)
+        {
+            var state = lvl != null && lvl.loadStates != null ? lvl.loadStates.Find(x => x != null && x.name == s) : null;
+            if (state?.stateEvent == null) return;
+            CtLog.Info($"[World] load state '{s}' of the host's level {lvl.name} applied");
+            var mass = DEN_DeathFloor.instance;
+            Vector3 pos = default; float speed = 0f, mult = 0f; bool active = false, rubber = false;
+            if (mass != null)
+            {
+                pos = mass.transform.position; speed = mass.speed; mult = MassNet.SpeedMult(mass);
+                active = MassNet.Active(mass); rubber = MassNet.Rubberband(mass);
+            }
+            try { using (InteractScope.Apply()) state.stateEvent.Invoke(); }
+            catch (Exception e) { CtLog.Error($"[World] load state '{s}' in {lvl.name}", e); }
+            finally
+            {
+                if (mass != null)
+                {
+                    mass.transform.position = pos; mass.speed = speed; MassNet.SpeedMult(mass) = mult;
+                    MassNet.Active(mass) = active; MassNet.Rubberband(mass) = rubber;
+                }
+            }
         }
 
         public static bool SetFlippedPrefix(M_Level lvl)
@@ -538,6 +625,7 @@ namespace ClimbTogether.Game.World
                 Pausing = WorldAccess.ML_isPausingGeneration != null && WorldAccess.ML_isPausingGeneration(lvl),
                 LevelSeed = WorldAccess.ML_levelSeed != null ? WorldAccess.ML_levelSeed(lvl) : 0,
                 SafeAreaId = WorldAccess.ML_safeAreaID != null ? WorldAccess.ML_safeAreaID(lvl) : 0,
+                LoadStates = rec.LoadStates,
             };
         }
 
@@ -589,28 +677,54 @@ namespace ClimbTogether.Game.World
             {
                 var rec = Rec(t[i]?.GetLevel());
                 if (rec == null || !rec.Published) break;
+                if (i == 0) Anchor(chunk, rec.Level);
                 chunk.Entries.Add(BuildEntry(t[i], rec));
             }
             return chunk.Entries.Count > 0 ? chunk : null;
         }
 
-        public static ChainChunk HostSnapshot(WorldLoader wl)
+        private static void Anchor(ChainChunk chunk, M_Level first)
+        {
+            chunk.HasAnchor = true;
+            chunk.AnchorPos = first.transform.position - Vector3.up * WorldAccess.WorldOffset(CL_GameManager.gMan);
+            chunk.AnchorRot = first.transform.rotation;
+        }
+
+        public static BranchInfo HostTopBranch(WorldLoader wl)
+        {
+            var b = wl != null ? wl.currentBranch : null;
+            for (int depth = 0; b != null && depth < 16; depth++)
+            {
+                var p = b.parentLevel;
+                var rec = Rec(p?.GetLevel());
+                if (rec == null || !rec.Published || p.branch?.levelTracker == null || !p.branch.levelTracker.Contains(p) || !BranchSync.TryGetCreated(b, out _)) break;
+                b = p.branch;
+            }
+            return b;
+        }
+
+        public static List<BranchSnapshot> HostSideBranches(WorldLoader wl, BranchInfo top)
+        {
+            var list = new List<BranchSnapshot>();
+            foreach (var b in WorldAccess.Branches(wl))
+            {
+                if (b == top || b.parentLevel?.GetLevel() == null || !BranchSync.TryGetCreated(b, out var created)) continue;
+                list.Add(new BranchSnapshot { Created = created, Chunk = HostBranchChunk(b) });
+            }
+            return list;
+        }
+
+        public static ChainChunk HostSnapshot(BranchInfo b)
         {
             var chunk = new ChainChunk();
-            var b = wl?.currentBranch;
             if (b?.levelTracker == null) return chunk;
-            float off = WorldAccess.WorldOffset(CL_GameManager.gMan);
             foreach (var li in b.levelTracker)
             {
                 var lvl = li?.GetLevel();
                 var rec = Rec(lvl);
                 if (rec == null || !rec.Published) continue;
                 if (chunk.Entries.Count == 0)
-                {
-                    chunk.HasAnchor = true;
-                    chunk.AnchorPos = lvl.transform.position - Vector3.up * off;
-                    chunk.AnchorRot = lvl.transform.rotation;
-                }
+                    Anchor(chunk, lvl);
                 chunk.Entries.Add(BuildEntry(li, rec));
             }
             return chunk;

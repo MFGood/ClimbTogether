@@ -57,8 +57,13 @@ namespace ClimbTogether.Game.Interact
 
         public static void Reset()
         {
-            foreach (var r in _byId.Values) if (!r.Departed && r.Zone != null) GameFields.TriggerZoneHasRun(r.Zone) = false;
+            foreach (var r in _byId.Values) Release(r);
             _byId.Clear();
+        }
+
+        private static void Release(ZoneRide r)
+        {
+            if (!r.Departed && r.Zone != null) GameFields.TriggerZoneHasRun(r.Zone) = false;
         }
 
 
@@ -168,7 +173,8 @@ namespace ClimbTogether.Game.Interact
             return ToFloat(f?.GetValue(c), 0f);
         }
 
-        public static void OnLevelForgotten(ushort level) => LevelKeys.Forget(_byId, level);
+        public static void OnLevelForgotten(ushort level) =>
+            LevelKeys.Forget(_byId, level, (_, r) => { if (!Net.Active) Release(r); });
 
 
         internal static bool Meets(ZoneRide r, Vector3 p)

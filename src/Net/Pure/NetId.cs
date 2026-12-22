@@ -9,6 +9,7 @@ namespace ClimbTogether.Networking
 
         public const int LevelBits = 12, IndexBits = 19;
         public const uint MaxIndex = (1u << IndexBits) - 1u;
+        public const uint MaxDynamicCounter = 0x7F_FFFF;
 
         public static readonly NetId None = default;
         public bool IsNone => Value == 0;

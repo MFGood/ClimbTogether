@@ -65,7 +65,7 @@ namespace ClimbTogether.Game.World
 
         public override void OnSessionStarted()
         {
-            WorldPause.MenuOpen = false;
+            WorldPause.AdoptVanilla();
             HashStatus.Clear();
             ProgressionGuards.SnapshotProfile();
             if (Net.IsHost)

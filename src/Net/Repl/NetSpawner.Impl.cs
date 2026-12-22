@@ -97,6 +97,7 @@ namespace ClimbTogether.Networking
         private static void OnSpawnMsg(ReplSpawn m, MessageContext ctx)
         {
             if (!Net.Active || m.Id.IsNone) return;
+            if (Net.IsHost && m.Id.IsDynamic && m.Id.DynamicOwner == ctx.Sender) Replicator.NoteSlotId(m.Id);
             if (Known(m.Id)) { CtLog.Debug($"Spawn {m.Id} kind {m.Kind} from {ctx.Sender}: already known here"); return; }
             if (Net.IsHost)
             {
