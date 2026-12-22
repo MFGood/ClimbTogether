@@ -334,12 +334,12 @@ namespace ClimbTogether.Game.Players
             for (int i = 0; i < _held.Length; i++)
             {
                 var want = held != null && i < held.Length ? held[i] : default;
-                string prefab = want.Prefab ?? "";
+                string prefab = want.Prefab ?? "", skin = want.Skin ?? "";
                 var v = _held[i];
-                if (v != null && (v.Root == null || v.Prefab != prefab)) { v.Destroy(); v = _held[i] = null; }
+                if (v != null && (v.Root == null || v.Prefab != prefab || v.Skin != skin)) { v.Destroy(); v = _held[i] = null; }
                 if (v == null && prefab.Length > 0)
                 {
-                    v = _held[i] = HeldItemVisual.Create(prefab, Root.transform, i < 2, i == 0);
+                    v = _held[i] = HeldItemVisual.Create(prefab, Root.transform, i < 2, i == 0, skin);
                     if (v == null) continue;
                 }
                 if (v == null) continue;

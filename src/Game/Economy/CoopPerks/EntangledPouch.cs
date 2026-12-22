@@ -303,6 +303,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private void StartPut(Item item)
         {
             if (item == null || item.hasBeenDestroyed || InAHand(item) || _items.Contains(item)) return;
+            Game.Players.ItemSkins.Keep(item);
             string json = "";
             try { json = item.GetSaveInfo().data ?? ""; } catch (Exception e) { CtLog.Warn("[CoopPerks] pouch item json: " + e.Message); }
             uint token = _nextToken++;

@@ -123,6 +123,8 @@ namespace ClimbTogether.Game.Players
             "Item_Grenade_Piton_Primed +Y -Z 0 0 0 0 -0.1 -1.35 0.75",
             "Item_Hammer -X +Z 20 0 0 1.5 -0.15 -0.9 0.65",
             "Item_Hammer_Cosmetic_Wrench -X +Z 20 0 0 1.4 -0.4 -0.4 1",
+            "hammer-wrench -X +Z 20 0 0 1.983 -0.402 -0.738 0.65",
+            "hammer-wrench-red -X +Z 20 0 0 1.983 -0.402 -0.738 0.65",
             "Item_Handgun +Z +X 0 165 0 0.8 -0.2 -1 1",
             "Item_Handgun_Debug +Z +X 0 165 0 0.8 -0.2 -1 1",
             "Item_Injector +Y +Z 25 0 -30 0 0.15 -0.8 1",

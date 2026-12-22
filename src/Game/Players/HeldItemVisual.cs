@@ -8,6 +8,7 @@ namespace ClimbTogether.Game.Players
         private static readonly HashSet<string> _unknown = new HashSet<string>();
 
         public string Prefab { get; }
+        public string Skin { get; }
         public GameObject Root { get; private set; }
 
         private readonly Transform _model;
@@ -21,9 +22,10 @@ namespace ClimbTogether.Game.Players
         private bool _renderersOn = true;
         private bool _sized;
 
-        private HeldItemVisual(string prefab, GameObject root, Transform model, Quaternion modelRot, CL_Lamp primary)
+        private HeldItemVisual(string prefab, string skin, GameObject root, Transform model, Quaternion modelRot, CL_Lamp primary)
         {
             Prefab = prefab;
+            Skin = skin;
             Root = root;
             _model = model;
             _modelRot = modelRot;
@@ -32,7 +34,7 @@ namespace ClimbTogether.Game.Players
             root.GetComponentsInChildren(true, _lamps);
         }
 
-        public static HeldItemVisual Create(string prefab, Transform parent, bool withModel, bool left = false)
+        public static HeldItemVisual Create(string prefab, Transform parent, bool withModel, bool left = false, string skin = "")
         {
             if (string.IsNullOrEmpty(prefab) || _unknown.Contains(prefab)) return null;
             Item_Object asset = null;
@@ -44,6 +46,10 @@ namespace ClimbTogether.Game.Players
                 return null;
             }
 
+            var cosmetic = withModel ? ItemSkins.Find(skin, prefab) : null;
+            string modelName = ItemSkins.PoseName(cosmetic, prefab);
+            if (cosmetic != null && cosmetic.swapItem != null) asset = cosmetic.swapItem;
+
             var root = new GameObject("CT_HeldItem_" + prefab);
             root.SetActive(false);
             root.transform.SetParent(parent, false);
@@ -52,9 +58,10 @@ namespace ClimbTogether.Game.Players
                 var inst = Object.Instantiate(asset.gameObject, root.transform, false);
                 inst.name = prefab;
                 inst.transform.localPosition = Vector3.zero;
+                ItemSkins.SwapModel(inst, cosmetic);
                 var pose = default(HeldItemPoses.Pose);
-                bool posed = withModel && HeldItemPoses.TryGet(prefab, left, out pose);
-                var modelRot = posed ? pose.Rotation : withModel ? ModelRotation(prefab, asset, left) : Quaternion.identity;
+                bool posed = withModel && HeldItemPoses.TryGet(modelName, left, out pose);
+                var modelRot = posed ? pose.Rotation : withModel ? ModelRotation(modelName, asset, left) : Quaternion.identity;
                 inst.transform.localRotation = modelRot;
                 if (posed)
                 {
@@ -84,7 +91,7 @@ namespace ClimbTogether.Game.Players
                     if (primary == null) primary = BorrowHandLamp(asset, root.transform);
                 }
 
-                var v = new HeldItemVisual(prefab, root, withModel ? inst.transform : null, modelRot, primary);
+                var v = new HeldItemVisual(prefab, skin ?? "", root, withModel ? inst.transform : null, modelRot, primary);
                 v._sized = posed;
                 foreach (var l in v._lamps) if (l != null) l.enabled = false;
                 root.SetActive(true);
