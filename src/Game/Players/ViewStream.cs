@@ -61,20 +61,22 @@ namespace ClimbTogether.Game.Players
         }
     }
 
+    public enum PropKind : byte { Float, Color, Vector }
+
     public struct ViewProp
     {
         public byte Part;
         public ushort Name;
-        public bool IsColor;
+        public PropKind Kind;
         public Vector4 Value;
 
         public void Write(BitWriter w)
         {
             w.WriteBits(Part, 5);
             w.WriteUShort(Name);
-            w.WriteBool(IsColor);
+            w.WriteBits((uint)Kind, 2);
             w.WriteHalf(Value.x);
-            if (!IsColor) return;
+            if (Kind == PropKind.Float) return;
             w.WriteHalf(Value.y); w.WriteHalf(Value.z); w.WriteHalf(Value.w);
         }
 
@@ -82,9 +84,11 @@ namespace ClimbTogether.Game.Players
         {
             Part = (byte)r.ReadBits(5);
             Name = r.ReadUShort();
-            IsColor = r.ReadBool();
+            uint kind = r.ReadBits(2);
+            if (kind > (uint)PropKind.Vector) r.MarkOverflow();
+            Kind = (PropKind)Mathf.Min((int)kind, (int)PropKind.Vector);
             Value.x = Safe(r.ReadHalf());
-            if (!IsColor) return;
+            if (Kind == PropKind.Float) return;
             Value.y = Safe(r.ReadHalf()); Value.z = Safe(r.ReadHalf()); Value.w = Safe(r.ReadHalf());
         }
 
@@ -227,6 +231,59 @@ namespace ClimbTogether.Game.Players
             if (n > ViewRoots.MaxBagItems) { r.MarkOverflow(); return; }
             Prefabs = new string[n];
             for (int i = 0; i < n && !r.Overflow; i++) Prefabs[i] = r.ReadString(64);
+        }
+    }
+
+    [NetMessage(MsgIds.PlayersBase + 65, RateLimit = 200)]
+    public struct ViewLookMsg : INetMessage
+    {
+        public const int MaxMaterials = 4, MaxTextures = 8, MaxName = 96;
+
+        public byte Source;
+        public ushort Path;
+        public string Mesh;
+        public string[] Materials;
+        public string[] TextureProps;
+        public string[] Textures;
+
+        public int Key => Path | Source << 16;
+
+        public void Write(BitWriter w)
+        {
+            w.WriteBits(Source, ViewRoots.SourceBits);
+            w.WriteUShort(Path);
+            w.WriteString(Mesh ?? "", MaxName);
+            int n = Materials == null ? 0 : Mathf.Min(Materials.Length, MaxMaterials);
+            w.WriteBits((uint)n, 3);
+            for (int i = 0; i < n; i++) w.WriteString(Materials[i] ?? "", MaxName);
+            int t = TextureProps == null || Textures == null ? 0 : Mathf.Min(Mathf.Min(TextureProps.Length, Textures.Length), MaxTextures);
+            w.WriteBits((uint)t, 4);
+            for (int i = 0; i < t; i++) { w.WriteString(TextureProps[i] ?? "", 48); w.WriteString(Textures[i] ?? "", MaxName); }
+        }
+
+        public void Read(BitReader r)
+        {
+            Source = (byte)r.ReadBits(ViewRoots.SourceBits);
+            Path = r.ReadUShort();
+            Mesh = r.ReadString(MaxName);
+            int n = (int)r.ReadBits(3);
+            if (n > MaxMaterials) { r.MarkOverflow(); n = 0; }
+            Materials = new string[n];
+            for (int i = 0; i < n; i++) Materials[i] = r.ReadString(MaxName);
+            int t = (int)r.ReadBits(4);
+            if (t > MaxTextures) { r.MarkOverflow(); t = 0; }
+            TextureProps = new string[t];
+            Textures = new string[t];
+            for (int i = 0; i < t; i++) { TextureProps[i] = r.ReadString(48); Textures[i] = r.ReadString(MaxName); }
+        }
+
+        public string Signature()
+        {
+            var sb = new System.Text.StringBuilder(Mesh ?? "");
+            if (Materials != null) foreach (string m in Materials) sb.Append('|').Append(m);
+            sb.Append('#');
+            for (int i = 0; TextureProps != null && i < TextureProps.Length; i++) sb.Append(TextureProps[i]).Append('=').Append(Textures[i]).Append(';');
+            return sb.ToString();
         }
     }
 

@@ -17,8 +17,10 @@ namespace ClimbTogether.Game.Players
             public SpriteRenderer Sprite;
             public TMP_Text Text;
             public uint SpriteKey;
-            public bool Used, Dirty = true;
+            public bool Used, Dirty = true, LookPending;
+            public float LookRetry;
             public readonly Dictionary<ushort, ViewProp> Props = new Dictionary<ushort, ViewProp>();
+            public readonly Dictionary<int, Texture> Textures = new Dictionary<int, Texture>();
         }
 
         private static readonly SnapshotBuffer<ViewFrame>[] _pages = NewPages();
@@ -27,6 +29,8 @@ namespace ClimbTogether.Game.Players
         private static readonly Dictionary<int, Dictionary<ushort, Renderer>> _sources = new Dictionary<int, Dictionary<ushort, Renderer>>();
         private static readonly string[] _prefabs = new string[1 << ViewRoots.SourceBits];
         private static readonly Dictionary<int, ViewTextMsg> _texts = new Dictionary<int, ViewTextMsg>();
+        private static readonly Dictionary<int, ViewLookMsg> _looks = new Dictionary<int, ViewLookMsg>();
+        private static int _looksIn, _looksMissing;
         private static readonly List<int> _stale = new List<int>();
         private static readonly Dictionary<uint, Sprite> _sprites = new Dictionary<uint, Sprite>();
         private static readonly Dictionary<uint, float> _missing = new Dictionary<uint, float>();
@@ -86,6 +90,7 @@ namespace ClimbTogether.Game.Players
             _parts.Clear();
             _sources.Clear();
             _texts.Clear();
+            _looks.Clear();
             _missing.Clear();
             System.Array.Clear(_prefabs, 0, _prefabs.Length);
             ViewEffectGhost.Clear();
@@ -102,6 +107,7 @@ namespace ClimbTogether.Game.Players
             SetSource(NetConst.InvalidPeer);
             _sprites.Clear();
             ViewIdentity.Forget();
+            LookAssets.Forget();
             ViewCapture.Reset();
         }
 
@@ -119,7 +125,7 @@ namespace ClimbTogether.Game.Players
                 if (prop.Part >= m.Frame.Parts.Length) continue;
                 int key = m.Frame.Parts[prop.Part].Key;
                 if (!_parts.TryGetValue(key, out var part)) continue;
-                if (part.Props.TryGetValue(prop.Name, out var old) && old.IsColor == prop.IsColor && old.Value == prop.Value) continue;
+                if (part.Props.TryGetValue(prop.Name, out var old) && old.Kind == prop.Kind && old.Value == prop.Value) continue;
                 part.Props[prop.Name] = prop;
                 part.Dirty = true;
             }
@@ -129,6 +135,54 @@ namespace ClimbTogether.Game.Players
         {
             if (ctx.IsLocal || ctx.Sender != _peer) return;
             for (int i = 0; i < ViewRoots.MaxBagItems; i++) SetPrefab(ViewRoots.BagItem + i, i < m.Prefabs.Length ? m.Prefabs[i] : "");
+        }
+
+        public static void OnLook(ViewLookMsg m, MessageContext ctx)
+        {
+            if (ctx.IsLocal || ctx.Sender != _peer || _looks.Count > 2048) return;
+            _looksIn++;
+            _looks[m.Key] = m;
+            if (_parts.TryGetValue(m.Key, out var part) && part.Root != null) ApplyLook(part, in m);
+        }
+
+        private static void ApplyLook(Part part, in ViewLookMsg m)
+        {
+            if (part.Renderer == null || part.Text != null) return;
+            bool missing = false;
+            if (!string.IsNullOrEmpty(m.Mesh) && part.Root.TryGetComponent<MeshFilter>(out var filter) && (filter.sharedMesh == null || filter.sharedMesh.name != m.Mesh))
+            {
+                var mesh = LookAssets.Find<Mesh>(m.Mesh);
+                if (mesh != null) filter.sharedMesh = mesh; else missing = true;
+            }
+            if (m.Materials != null && m.Materials.Length > 0)
+            {
+                var current = part.Renderer.sharedMaterials;
+                var next = new Material[part.Sprite != null ? 1 : m.Materials.Length];
+                bool changed = current.Length != next.Length;
+                for (int i = 0; i < next.Length; i++)
+                {
+                    var cur = i < current.Length ? current[i] : null;
+                    string want = m.Materials[i];
+                    if (string.IsNullOrEmpty(want) || cur != null && ViewCapture.PlainName(cur.name) == want) { next[i] = cur; continue; }
+                    var found = LookAssets.FindMaterial(want);
+                    if (found == null) missing = true;
+                    next[i] = found != null ? found : cur;
+                    changed |= next[i] != cur;
+                }
+                for (int i = 0; i < next.Length; i++) if (next[i] == null) next[i] = current.Length > 0 ? current[0] : null;
+                if (changed) part.Renderer.sharedMaterials = next;
+            }
+            part.Textures.Clear();
+            for (int i = 0; m.Textures != null && i < m.Textures.Length && i < m.TextureProps.Length; i++)
+            {
+                if (string.IsNullOrEmpty(m.TextureProps[i])) continue;
+                var tex = LookAssets.Find<Texture>(m.Textures[i]);
+                if (tex != null) part.Textures[Shader.PropertyToID(m.TextureProps[i])] = tex; else missing = true;
+            }
+            if (missing && !part.LookPending) _looksMissing++;
+            part.LookPending = missing;
+            part.LookRetry = Time.unscaledTime + 2f;
+            part.Dirty = true;
         }
 
         public static void OnText(ViewTextMsg m, MessageContext ctx)
@@ -242,8 +296,8 @@ namespace ClimbTogether.Game.Players
         private static void LogStats(string what)
         {
             if (_peer == NetConst.InvalidPeer) return;
-            CtLog.Info($"[Players] first person view of peer {_peer} {what}: frames in {_framesIn} (bag {_bagFramesIn}), applied {_applied}, parts placed {_placed} / unbuilt {_unbuilt}, live parts {_parts.Count}, showing {_showing}, shown/hidden changes {_flips} ({_mutedFlips} not logged){(_why.Length > 0 ? ", last problem: " + _why : "")}");
-            _framesIn = _bagFramesIn = _applied = _placed = _unbuilt = _flips = _mutedFlips = 0;
+            CtLog.Info($"[Players] first person view of peer {_peer} {what}: frames in {_framesIn} (bag {_bagFramesIn}), applied {_applied}, parts placed {_placed} / unbuilt {_unbuilt}, live parts {_parts.Count}, showing {_showing}, shown/hidden changes {_flips} ({_mutedFlips} not logged), looks in {_looksIn} ({_looksMissing} with missing assets{(LookAssets.LastMissing.Length > 0 ? ", last: " + LookAssets.LastMissing : "")}){(_why.Length > 0 ? ", last problem: " + _why : "")}");
+            _framesIn = _bagFramesIn = _applied = _placed = _unbuilt = _flips = _mutedFlips = _looksIn = _looksMissing = 0;
         }
 
         private static void LogParts(in ViewFrame frame)
@@ -451,6 +505,7 @@ namespace ClimbTogether.Game.Players
                 part.Sprite.sortingOrder = s.Order;
             }
             part.Used = true;
+            if (part.LookPending && Time.unscaledTime >= part.LookRetry && _looks.TryGetValue(s.Key, out var look)) ApplyLook(part, in look);
             var t = part.Root.transform;
             var parent = RootFor(p, s.Cam);
             if (t.parent != parent) t.SetParent(parent, false);
@@ -517,23 +572,27 @@ namespace ClimbTogether.Game.Players
             part.Renderer.shadowCastingMode = source.shadowCastingMode;
             part.Renderer.receiveShadows = source.receiveShadows;
             if (s.Source >= ViewRoots.Item && _built < 60) LogBuilt(in s, source, go.GetComponent<MeshFilter>()?.sharedMesh);
+            if (_looks.TryGetValue(s.Key, out var look)) ApplyLook(part, in look);
             return part;
         }
 
         private static void Paint(Part part)
         {
             part.Dirty = false;
+            if (part.Text != null || part.Renderer == null) return;
             var mat = part.Renderer.sharedMaterial;
-            if (mat == null || part.Props.Count == 0) return;
             if (_block == null) _block = new MaterialPropertyBlock();
-            part.Renderer.GetPropertyBlock(_block);
-            foreach (var prop in ViewIdentity.Properties(mat.shader))
+            _block.Clear();
+            foreach (var tex in part.Textures) if (tex.Value != null) _block.SetTexture(tex.Key, tex.Value);
+            if (mat != null) foreach (var prop in ViewIdentity.Properties(mat.shader))
             {
-                if (!part.Props.TryGetValue(prop.Name, out var v) || v.IsColor != prop.IsColor) continue;
-                if (prop.IsColor) _block.SetColor(prop.Id, v.Value);
+                if (!part.Props.TryGetValue(prop.Name, out var v) || v.Kind != prop.Kind) continue;
+                if (prop.Kind == PropKind.Color) _block.SetColor(prop.Id, v.Value);
+                else if (prop.Kind == PropKind.Vector) _block.SetVector(prop.Id, v.Value);
                 else _block.SetFloat(prop.Id, v.Value.x);
             }
-            part.Renderer.SetPropertyBlock(_block);
+            if (_block.isEmpty) part.Renderer.SetPropertyBlock(null);
+            else part.Renderer.SetPropertyBlock(_block);
         }
 
         internal static Sprite FindSprite(uint key)

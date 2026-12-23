@@ -346,11 +346,12 @@ namespace ClimbTogether.Game.Players
             {
                 var want = held != null && i < held.Length ? held[i] : default;
                 string prefab = want.Prefab ?? "";
+                string cosmetic = want.Cosmetic ?? "";
                 var v = _held[i];
-                if (v != null && (v.Root == null || v.Prefab != prefab)) { v.Destroy(); v = _held[i] = null; }
+                if (v != null && (v.Root == null || v.Prefab != prefab || v.Cosmetic != cosmetic)) { v.Destroy(); v = _held[i] = null; }
                 if (v == null && prefab.Length > 0)
                 {
-                    v = _held[i] = HeldItemVisual.Create(prefab, Root.transform, i < 2, i == 0);
+                    v = _held[i] = HeldItemVisual.Create(prefab, Root.transform, i < 2, i == 0, cosmetic);
                     if (v == null) continue;
                 }
                 if (v == null) continue;

@@ -8,6 +8,7 @@ namespace ClimbTogether.Game.Players
         private static readonly HashSet<string> _unknown = new HashSet<string>();
 
         public string Prefab { get; }
+        public string Cosmetic { get; private set; } = "";
         public GameObject Root { get; private set; }
 
         private readonly Transform _model;
@@ -32,7 +33,7 @@ namespace ClimbTogether.Game.Players
             root.GetComponentsInChildren(true, _lamps);
         }
 
-        public static HeldItemVisual Create(string prefab, Transform parent, bool withModel, bool left = false)
+        public static HeldItemVisual Create(string prefab, Transform parent, bool withModel, bool left = false, string cosmetic = "")
         {
             if (string.IsNullOrEmpty(prefab) || _unknown.Contains(prefab)) return null;
             Item_Object asset = null;
@@ -49,8 +50,11 @@ namespace ClimbTogether.Game.Players
             root.transform.SetParent(parent, false);
             try
             {
-                var inst = Object.Instantiate(asset.gameObject, root.transform, false);
+                var look = ItemCosmetics.Find(prefab, cosmetic);
+                var source = look != null && look.swapItem != null ? look.swapItem.gameObject : asset.gameObject;
+                var inst = Object.Instantiate(source, root.transform, false);
                 inst.name = prefab;
+                if (look != null && look.swapItem == null) ItemCosmetics.Apply(look, inst);
                 inst.transform.localPosition = Vector3.zero;
                 var pose = default(HeldItemPoses.Pose);
                 bool posed = withModel && HeldItemPoses.TryGet(prefab, left, out pose);
@@ -84,7 +88,7 @@ namespace ClimbTogether.Game.Players
                     if (primary == null) primary = BorrowHandLamp(asset, root.transform);
                 }
 
-                var v = new HeldItemVisual(prefab, root, withModel ? inst.transform : null, modelRot, primary);
+                var v = new HeldItemVisual(prefab, root, withModel ? inst.transform : null, modelRot, primary) { Cosmetic = cosmetic ?? "" };
                 v._sized = posed;
                 foreach (var l in v._lamps) if (l != null) l.enabled = false;
                 root.SetActive(true);

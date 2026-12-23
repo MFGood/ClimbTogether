@@ -27,6 +27,7 @@ namespace ClimbTogether.Game.Players
             Net.On<ViewFrameMsg>(ViewGhost.OnFrame);
             Net.On<ViewItemsMsg>(ViewGhost.OnItems);
             Net.On<ViewTextMsg>(ViewGhost.OnText);
+            Net.On<ViewLookMsg>(ViewGhost.OnLook);
             Net.On<ViewEffectsMsg>(ViewEffectGhost.OnEffects);
             Net.On<ViewHudMsg>(ViewHudGhost.OnHud);
             CharacterChoice.Bind();

@@ -23,6 +23,12 @@ namespace ClimbTogether.Game.Players
         private static readonly Dictionary<int, ViewTextMsg> _texts = new Dictionary<int, ViewTextMsg>();
         private static readonly Item[] _slots = new Item[ViewRoots.MaxBagItems];
         private static readonly string[] _slotPrefabs = new string[ViewRoots.MaxBagItems];
+        private static readonly Dictionary<int, string> _sentLooks = new Dictionary<int, string>();
+        private static readonly Dictionary<int, ViewLookMsg> _lookQueue = new Dictionary<int, ViewLookMsg>();
+        private static readonly List<int> _lookKeys = new List<int>();
+        private const int LooksPerTick = 6, LookEvery = 8;
+        private static bool _lookDue;
+        private static int _looksOut;
         private static MaterialPropertyBlock _block;
         private static Coroutine _loop;
         private static float _nextSend;
@@ -46,6 +52,8 @@ namespace ClimbTogether.Game.Players
                 CtLog.Info($"[Players] view capture: peer {ctx.Sender} started watching ({_watchers.Count + 1} watcher(s))");
                 _nextStats = Time.unscaledTime + StatsInterval;
                 _texts.Clear();
+                _sentLooks.Clear();
+                _lookQueue.Clear();
                 _slotsChanged = true;
                 ViewHudCapture.Restart();
             }
@@ -59,6 +67,8 @@ namespace ClimbTogether.Game.Players
             _slotLogs = 0;
             _paths.Clear();
             _texts.Clear();
+            _sentLooks.Clear();
+            _lookQueue.Clear();
             Array.Clear(_slots, 0, _slots.Length);
             Array.Clear(_slotPrefabs, 0, _slotPrefabs.Length);
             ViewEffectCapture.Reset();
@@ -105,8 +115,8 @@ namespace ClimbTogether.Game.Players
             if (_watchers.Count > 0 && now >= _nextStats)
             {
                 _nextStats = now + StatsInterval;
-                CtLog.Info($"[Players] view capture stats: {_watchers.Count} watcher(s), frames out {_framesOut} (bag {_bagFramesOut}), parts per frame {(_framesOut > 0 ? _partsOut / (float)_framesOut : 0f):0.0}{(_idle.Length > 0 ? ", not sending: " + _idle : "")}");
-                _framesOut = _bagFramesOut = _partsOut = 0;
+                CtLog.Info($"[Players] view capture stats: {_watchers.Count} watcher(s), frames out {_framesOut} (bag {_bagFramesOut}), parts per frame {(_framesOut > 0 ? _partsOut / (float)_framesOut : 0f):0.0}, looks out {_looksOut} ({_lookQueue.Count} queued){(_idle.Length > 0 ? ", not sending: " + _idle : "")}");
+                _framesOut = _bagFramesOut = _partsOut = _looksOut = 0;
             }
             string idle = _watchers.Count == 0 ? "" : !Net.Active ? "offline" : p == null ? "no local player" : p.cam == null ? "no camera" : Spectator.IsOutOfPlay(p) ? "local player out of play" : "";
             if (idle != _idle)
@@ -131,6 +141,8 @@ namespace ClimbTogether.Game.Players
             _bag.Clear();
             _allProps.Clear();
             if (_paths.Count > 512) _paths.Clear();
+            if (_sentLooks.Count > 2048) _sentLooks.Clear();
+            _lookDue = _tick % LookEvery == 0;
             for (int hand = 0; hand < 2; hand++)
             {
                 Collect(p, hand, _hands, ViewFrame.MaxParts);
@@ -149,6 +161,7 @@ namespace ClimbTogether.Game.Players
             Send(in msg, Delivery.Unreliable);
             _framesOut++;
             _partsOut += _hands.Count;
+            SendLooks();
 
             if ((_tick & 1) != 0) return;
             for (int page = 0; page < frame.BagPages; page++)
@@ -275,8 +288,67 @@ namespace ClimbTogether.Game.Players
                     part.Color = sr.color;
                 }
                 else if (r.TryGetComponent<TMP_Text>(out var text)) SendText(in part, text);
+                if (_lookDue && (sr != null || !r.TryGetComponent<TMP_Text>(out _))) QueueLook(r, sr != null, in part);
                 if (into == _hands) CollectProps(r, (byte)into.Count, true);
                 into.Add(part);
+            }
+        }
+
+        private static void QueueLook(Renderer r, bool sprite, in ViewPart part)
+        {
+            var mats = r.sharedMaterials;
+            var look = new ViewLookMsg { Source = part.Source, Path = part.Path, Materials = new string[Mathf.Min(mats.Length, ViewLookMsg.MaxMaterials)] };
+            for (int i = 0; i < look.Materials.Length; i++) look.Materials[i] = mats[i] != null ? PlainName(mats[i].name) : "";
+            if (!sprite)
+            {
+                var mesh = r is SkinnedMeshRenderer skinned ? skinned.sharedMesh : r.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+                look.Mesh = mesh != null ? mesh.name : "";
+            }
+            var mat = mats.Length > 0 ? mats[0] : null;
+            var props = new List<string>();
+            var textures = new List<string>();
+            if (mat != null)
+                foreach (var t in ViewIdentity.Textures(mat.shader))
+                {
+                    if (props.Count >= ViewLookMsg.MaxTextures) break;
+                    if (sprite && t.Value == "_MainTex") continue;
+                    var tex = mat.GetTexture(t.Key);
+                    if (tex == null || string.IsNullOrEmpty(tex.name)) continue;
+                    props.Add(t.Value);
+                    textures.Add(tex.name);
+                }
+            look.TextureProps = props.ToArray();
+            look.Textures = textures.ToArray();
+            string sig = look.Signature();
+            int key = part.Key;
+            if (_sentLooks.TryGetValue(key, out string old) && old == sig) return;
+            _sentLooks[key] = sig;
+            _lookQueue[key] = look;
+        }
+
+        internal static string PlainName(string name)
+        {
+            if (name == null) return "";
+            const string suffix = " (Instance)";
+            while (name.EndsWith(suffix, StringComparison.Ordinal)) name = name.Substring(0, name.Length - suffix.Length);
+            return name;
+        }
+
+        private static void SendLooks()
+        {
+            if (_lookQueue.Count == 0) return;
+            _lookKeys.Clear();
+            foreach (int key in _lookQueue.Keys)
+            {
+                if (_lookKeys.Count >= LooksPerTick) break;
+                _lookKeys.Add(key);
+            }
+            foreach (int key in _lookKeys)
+            {
+                var look = _lookQueue[key];
+                _lookQueue.Remove(key);
+                Send(in look, Delivery.Reliable);
+                _looksOut++;
             }
         }
 
@@ -301,10 +373,11 @@ namespace ClimbTogether.Game.Players
             if (block) r.GetPropertyBlock(_block);
             foreach (var prop in ViewIdentity.Properties(mat.shader))
             {
-                bool inBlock = block && (prop.IsColor ? _block.HasColor(prop.Id) : _block.HasFloat(prop.Id));
+                bool inBlock = block && (prop.Kind == PropKind.Color ? _block.HasColor(prop.Id) : prop.Kind == PropKind.Vector ? _block.HasVector(prop.Id) : _block.HasFloat(prop.Id));
                 if (!inBlock && !own) continue;
-                var v = new ViewProp { Part = part, Name = prop.Name, IsColor = prop.IsColor };
-                if (prop.IsColor) v.Value = inBlock ? _block.GetColor(prop.Id) : mat.GetColor(prop.Id);
+                var v = new ViewProp { Part = part, Name = prop.Name, Kind = prop.Kind };
+                if (prop.Kind == PropKind.Color) v.Value = inBlock ? _block.GetColor(prop.Id) : mat.GetColor(prop.Id);
+                else if (prop.Kind == PropKind.Vector) v.Value = inBlock ? _block.GetVector(prop.Id) : mat.GetVector(prop.Id);
                 else v.Value.x = inBlock ? _block.GetFloat(prop.Id) : mat.GetFloat(prop.Id);
                 _allProps.Add(v);
             }
