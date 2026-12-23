@@ -30,7 +30,7 @@ namespace ClimbTogether.Game.Players
         private static readonly string[] _prefabs = new string[1 << ViewRoots.SourceBits];
         private static readonly Dictionary<int, ViewTextMsg> _texts = new Dictionary<int, ViewTextMsg>();
         private static readonly Dictionary<int, ViewLookMsg> _looks = new Dictionary<int, ViewLookMsg>();
-        private static int _looksIn, _looksMissing, _lookLogs;
+        private static int _looksIn, _looksMissing;
         private static readonly List<int> _stale = new List<int>();
         private static readonly Dictionary<uint, Sprite> _sprites = new Dictionary<uint, Sprite>();
         private static readonly Dictionary<uint, float> _missing = new Dictionary<uint, float>();
@@ -72,7 +72,7 @@ namespace ClimbTogether.Game.Players
                 _peer = peer;
                 _nextWatch = 0f;
                 _why = "";
-                _framesIn = _bagFramesIn = _applied = _placed = _unbuilt = _lookLogs = 0;
+                _framesIn = _bagFramesIn = _applied = _placed = _unbuilt = 0;
                 _failed.Clear();
                 _built = 0;
                 _nextStats = Time.unscaledTime + StatsInterval;
@@ -180,18 +180,6 @@ namespace ClimbTogether.Game.Players
                 if (tex != null) part.Textures[Shader.PropertyToID(m.TextureProps[i])] = tex; else missing = true;
             }
             if (missing && !part.LookPending) _looksMissing++;
-            if (m.Source < ViewRoots.Bag && _lookLogs < 60)
-            {
-                _lookLogs++;
-                var mats = part.Renderer.sharedMaterials;
-                var names = new System.Text.StringBuilder();
-                foreach (var mm in mats) names.Append(names.Length > 0 ? ", " : "").Append(mm != null ? $"'{mm.name}' ({(mm.shader != null ? mm.shader.name : "-")})" : "null");
-                var tex = new System.Text.StringBuilder();
-                for (int i = 0; m.Textures != null && i < m.Textures.Length; i++)
-                    tex.Append(i > 0 ? ", " : "").Append(m.TextureProps[i]).Append('=').Append(m.Textures[i]).Append(part.Textures.ContainsKey(Shader.PropertyToID(m.TextureProps[i])) ? " ok" : " MISSING");
-                var sp = part.Sprite != null ? part.Sprite.sprite : null;
-                CtLog.Info($"[Players] first person view: look of {m.Source}:{m.Path} wants materials {string.Join(", ", m.Materials ?? new string[0])}; has {names}; textures {(tex.Length > 0 ? tex.ToString() : "none")}; sprite {(sp != null ? $"'{sp.name}' owner {CosmeticAssets.KeyOf(sp) ?? "none"}" : "-")}");
-            }
             part.LookPending = missing;
             part.LookRetry = Time.unscaledTime + 2f;
             part.Dirty = true;
@@ -607,8 +595,6 @@ namespace ClimbTogether.Game.Players
             else part.Renderer.SetPropertyBlock(_block);
         }
 
-        private static int _spriteLogs;
-
         internal static void ForgetSprites()
         {
             _sprites.Clear();
@@ -625,7 +611,7 @@ namespace ClimbTogether.Game.Players
             foreach (var s in Resources.FindObjectsOfTypeAll<Sprite>()) if (s != null) _sprites[ViewIdentity.SpriteKey(s)] = s;
             if (_sprites.TryGetValue(key, out sprite)) return sprite;
             _missing[key] = Time.unscaledTime + SpriteRetry;
-            if (_spriteLogs++ < 40) CtLog.Info($"[Players] first person view: sprite {key:X8} is not loaded here ({_sprites.Count} sprites known, {CosmeticAssets.Assets} cosmetic assets)");
+            CtLog.Debug($"[Players] first person view: sprite {key:X8} is not loaded here");
             return null;
         }
     }

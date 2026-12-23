@@ -54,8 +54,6 @@ namespace ClimbTogether.Game.Players
                 _texts.Clear();
                 _sentLooks.Clear();
                 _lookQueue.Clear();
-                _lookLogs = 0;
-                Guard(LogHandCosmetics);
                 _slotsChanged = true;
                 ViewHudCapture.Restart();
             }
@@ -327,37 +325,6 @@ namespace ClimbTogether.Game.Players
             if (_sentLooks.TryGetValue(key, out string old) && old == sig) return;
             _sentLooks[key] = sig;
             _lookQueue[key] = look;
-            if (part.Source < ViewRoots.Bag && _lookLogs < 60)
-            {
-                _lookLogs++;
-                var sp = (r as SpriteRenderer)?.sprite;
-                string spriteInfo = sp == null ? "-" : $"'{sp.name}' owner {CosmeticAssets.KeyOf(sp) ?? "none"} key {ViewIdentity.SpriteKey(sp):X8} tex '{(sp.texture != null ? sp.texture.name : "")}'";
-                string shader = mat != null && mat.shader != null ? mat.shader.name : "-";
-                CtLog.Info($"[Players] view capture: look of {part.Source}:{part.Path} on '{r.name}': sprite {spriteInfo}, materials {string.Join(", ", look.Materials)} ({shader}), textures {Pairs(look.TextureProps, look.Textures)}");
-            }
-        }
-
-        private static int _lookLogs;
-
-        private static string Pairs(string[] a, string[] b)
-        {
-            if (a == null || a.Length == 0) return "none";
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < a.Length && i < b.Length; i++) sb.Append(i > 0 ? ", " : "").Append(a[i]).Append('=').Append(b[i]);
-            return sb.ToString();
-        }
-
-        private static void LogHandCosmetics()
-        {
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < 2; i++)
-            {
-                Cosmetic_HandItem c = null;
-                try { c = CL_CosmeticManager.GetCosmeticInHand(i); } catch { }
-                sb.Append(i > 0 ? ", " : "").Append(i == 0 ? "left " : "right ");
-                sb.Append(c == null ? "none" : $"'{c.cosmeticInfo?.id}' palette {c.currentPaletteId}");
-            }
-            CtLog.Info("[Players] view capture: hand cosmetics " + sb);
         }
 
         internal static string PlainName(string name)

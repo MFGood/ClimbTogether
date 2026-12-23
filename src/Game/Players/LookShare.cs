@@ -141,6 +141,7 @@ namespace ClimbTogether.Game.Players
             public byte From;
         }
 
+        private static readonly HashSet<string> _logged = new HashSet<string>();
         private static readonly Dictionary<string, Pack> _packs = new Dictionary<string, Pack>();
         private static readonly Dictionary<byte, Queue<Pack>> _queued = new Dictionary<byte, Queue<Pack>>();
         private static readonly Dictionary<byte, Outgoing> _out = new Dictionary<byte, Outgoing>();
@@ -237,8 +238,8 @@ namespace ClimbTogether.Game.Players
             }
             string s = sig.ToString();
             if (s == _sentOffers && now < _nextOffer) return;
-            if (s != _sentOffers)
-                foreach (var p in _offers)
+            foreach (var p in _offers)
+                if (_logged.Add(Key(p.Kind, p.Id) + "@" + p.Hash))
                     CtLog.Info(p.Blob != null
                         ? $"[Looks] sharing my {p.Kind.ToString().ToLowerInvariant()} {p.Id} ({p.Blob.Length / 1024} KB) with players who do not have it"
                         : $"[Looks] cannot share my {p.Kind.ToString().ToLowerInvariant()} {p.Id}: {p.Error}");

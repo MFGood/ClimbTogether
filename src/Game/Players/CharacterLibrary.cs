@@ -196,7 +196,7 @@ namespace ClimbTogether.Game.Players
         {
             bundle = null;
             EnsureScanned();
-            if (string.IsNullOrEmpty(id) || !_entries.TryGetValue(id, out var e) || e.Received || e.Failed) return null;
+            if (string.IsNullOrEmpty(id) || !_entries.TryGetValue(id, out var e) || e.Received) return null;
             bundle = e.Manifest.bundle;
             return e.Dir;
         }
