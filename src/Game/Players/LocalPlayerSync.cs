@@ -127,8 +127,17 @@ namespace ClimbTogether.Game.Players
         {
             var s = new PoseState();
             Vector3 pos = p.transform.position;
+            bool carried = Platforms.TrySample(p, out var parent, out var carriedPos) && Platforms.TryGetId(parent, out s.Platform);
+            if (carried) pos = carriedPos;
             s.Level = LevelSpace.ToLocal(pos, out s.Pos);
             s.Yaw = p.transform.eulerAngles.y;
+            if (carried)
+            {
+                s.PlatPos = parent.InverseTransformPoint(pos);
+                s.PlatYaw = Mathf.DeltaAngle(parent.eulerAngles.y, s.Yaw);
+                if (!Finite.Ok(s.PlatPos)) { s.Platform = NetId.None; s.PlatPos = Vector3.zero; s.PlatYaw = 0f; }
+            }
+            else s.Platform = NetId.None;
             float pitch = PlayerAccess.CamY(p);
             if (pitch > 180f) pitch -= 360f;
             s.Pitch = pitch;

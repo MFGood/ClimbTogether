@@ -20,6 +20,9 @@ namespace ClimbTogether.Networking
                 "Max bytes/second of object-state snapshots sent to each peer.");
             var tick = ConfigKeys.Bind(ConfigKeys.Network, "ReplicationTickRate", NetTickRate,
                 "Snapshot tick rate in Hz (5..60).");
+            var smooth = ConfigKeys.Bind(ConfigKeys.Network, "CorrectionSmoothingSeconds", CorrectionSmoother.TimeConstant,
+                "How long remote players, props and creatures take to ease out a jump when late data corrects where they were extrapolated (time constant, seconds). 0 snaps instead.");
+            if (smooth != null) CorrectionSmoother.TimeConstant = Math.Max(0f, Math.Min(1f, smooth.Value));
             if (budget != null) BudgetBytesPerSec = Math.Max(2048, budget.Value);
             if (tick != null) NetTickRate = Math.Max(5, Math.Min(60, tick.Value));
         }

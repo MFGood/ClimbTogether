@@ -9,6 +9,11 @@ namespace ClimbTogether.Game.Players
         public byte Peer;
         public string Name = "";
         public readonly SnapshotBuffer<PoseState> Buffer = new SnapshotBuffer<PoseState>(PoseState.Lerp);
+        public CorrectionSmoother Correction;
+        public NetId RenderFrame;
+        public Vector3 LastRawWorld;
+        public float LastRawYaw;
+        public bool HasLastRaw;
         public RemoteAvatar Avatar;
         public RemotePlayerProxy Proxy;
         public PoseState Current;
@@ -80,7 +85,7 @@ namespace ClimbTogether.Game.Players
             foreach (var rp in All.Values)
             {
                 rp.Avatar?.Destroy();
-                rp.Avatar = null; rp.Proxy = null; rp.Buffer.Clear(); rp.HasState = false; rp.Resolved = false;
+                rp.Avatar = null; rp.Proxy = null; rp.Buffer.Clear(); ResetSmoothing(rp); rp.HasState = false; rp.Resolved = false;
                 rp.LastPoseTime = 0;
                 var e = PlayerRegistry.Get(rp.Peer);
                 if (e != null)
@@ -97,7 +102,14 @@ namespace ClimbTogether.Game.Players
             if (ctx.IsLocal) return;
             var rp = GetOrAdd(ctx.Sender);
             if (rp == null) return;
-            rp.Buffer.Push(ctx.SentTime, in m.State);
+            if (rp.Buffer.PushCorrected(ctx.SentTime, in m.State, out var shown, out var corrected))
+            {
+                if (shown.Level == corrected.Level
+                    && Platforms.TryResolveWorld(in shown, out var sw, out float sy, out _)
+                    && Platforms.TryResolveWorld(in corrected, out var cw, out float cy, out _))
+                    rp.Correction.Add(sw, cw, Quaternion.Euler(0f, sy, 0f), Quaternion.Euler(0f, cy, 0f));
+                else rp.Correction.Reset();
+            }
             rp.LastPoseTime = ctx.SentTime;
         }
 
@@ -108,7 +120,9 @@ namespace ClimbTogether.Game.Players
             if (rp == null) return;
             var s = rp.HasState ? rp.Current : default;
             s.Level = m.Level; s.Pos = m.LocalPos; s.Vel = Vector3.zero;
+            s.Platform = NetId.None; s.PlatPos = Vector3.zero; s.PlatYaw = 0f;
             rp.Buffer.Clear();
+            ResetSmoothing(rp);
             rp.Buffer.Push(ctx.SentTime, in s);
         }
 
@@ -147,16 +161,31 @@ namespace ClimbTogether.Game.Players
                 if (stale || !rp.Buffer.SampleNow(out var s))
                 {
                     rp.Resolved = false;
+                    ResetSmoothing(rp);
                     rp.Avatar?.SetVisible(false);
                     SetProxyActive(rp, false);
                     continue;
                 }
+                rp.Correction.Decay(dt);
+                rp.Resolved = Platforms.TryResolveWorld(in s, out var rawWorld, out float rawYaw, out var frame);
+                Vector3 rawLocal = s.Pos;
+                Vector3 world = rawWorld;
+                if (rp.Resolved)
+                {
+                    if (rp.HasLastRaw && frame != rp.RenderFrame)
+                        rp.Correction.Add(rp.LastRawWorld, rawWorld, Quaternion.Euler(0f, rp.LastRawYaw, 0f), Quaternion.Euler(0f, rawYaw, 0f));
+                    rp.RenderFrame = frame; rp.LastRawWorld = rawWorld; rp.LastRawYaw = rawYaw; rp.HasLastRaw = true;
+                    rawLocal = LevelSpace.ToLocal(s.Level, rawWorld);
+                    world = rawWorld + rp.Correction.Pos;
+                    s.Yaw = rawYaw + Mathf.DeltaAngle(0f, rp.Correction.Rot.eulerAngles.y);
+                    s.Pos = LevelSpace.ToLocal(s.Level, world);
+                }
+                else ResetSmoothing(rp);
                 rp.Current = s; rp.HasState = true;
                 entry.Level = s.Level;
                 entry.Ascent = Mathf.Max(entry.Ascent, s.Ascent);
 
                 bool dead = s.Has(PoseFlags.Dead) || !entry.Alive;
-                rp.Resolved = LevelSpace.TryToWorld(s.Level, s.Pos, out var world);
                 if (rp.Resolved)
                 {
                     rp.WorldPos = world;
@@ -170,8 +199,8 @@ namespace ClimbTogether.Game.Players
                     rp.Avatar.SetVisible(show);
                     if (show)
                     {
-                        Vector3 h0 = HandWorld(rp, 0, in s, in s.H0, world, out bool g0);
-                        Vector3 h1 = HandWorld(rp, 1, in s, in s.H1, world, out bool g1);
+                        Vector3 h0 = HandWorld(rp, 0, in s, in s.H0, world, rawLocal, out bool g0);
+                        Vector3 h1 = HandWorld(rp, 1, in s, in s.H1, world, rawLocal, out bool g1);
                         rp.Avatar.SetCharacter(rp.Character);
                         rp.Avatar.Apply(world, s.Yaw, s.Pitch, s.Has(PoseFlags.Crouch), h0, g0, h1, g1, dt, rp.Held, s.Flags, s.Move);
                     }
@@ -194,21 +223,28 @@ namespace ClimbTogether.Game.Players
             }
         }
 
+        private static void ResetSmoothing(RemotePlayer rp)
+        {
+            rp.Correction.Reset();
+            rp.HasLastRaw = false;
+            rp.RenderFrame = NetId.None;
+        }
+
         public static void LateTick()
         {
             foreach (var rp in All.Values) rp.Avatar?.LateApply();
         }
 
-        private static Vector3 HandWorld(RemotePlayer rp, int i, in PoseState s, in HandPose h, Vector3 bodyWorld, out bool gripping)
+        private static Vector3 HandWorld(RemotePlayer rp, int i, in PoseState s, in HandPose h, Vector3 bodyWorld, Vector3 rawBodyLocal, out bool gripping)
         {
             if (Time.time < rp.EventUntil[i])
             {
                 gripping = rp.EventGrip[i];
-                if (gripping && LevelSpace.TryToWorld(rp.EventLevel[i], rp.EventPos[i], out var ew)) return ew;
+                if (gripping && !s.OnPlatform && LevelSpace.TryToWorld(rp.EventLevel[i], rp.EventPos[i], out var ew)) return ew;
                 if (!gripping) return rp.Avatar.ViewHand(i, bodyWorld, in s, in h);
             }
             gripping = h.IsGripping;
-            if (gripping && LevelSpace.TryToWorld(s.Level, s.Pos + h.RelPos, out var hw)) return hw;
+            if (gripping && LevelSpace.TryToWorld(s.Level, rawBodyLocal + h.RelPos, out var hw)) return hw;
             gripping = false;
             return rp.Avatar.ViewHand(i, bodyWorld, in s, in h);
         }

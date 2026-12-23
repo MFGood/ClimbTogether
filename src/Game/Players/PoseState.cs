@@ -40,6 +40,11 @@ namespace ClimbTogether.Game.Players
         public float Visibility;
         public float Ascent;
         public HandPose H0, H1;
+        public NetId Platform;
+        public Vector3 PlatPos;
+        public float PlatYaw;
+
+        public bool OnPlatform => !Platform.IsNone;
 
         public bool Has(PoseFlags f) => (Flags & f) != 0;
 
@@ -58,6 +63,13 @@ namespace ClimbTogether.Game.Players
             w.WriteFixed(Ascent, 0.1f);
             WriteHand(w, in H0);
             WriteHand(w, in H1);
+            w.WriteBool(OnPlatform);
+            if (OnPlatform)
+            {
+                Platform.Write(w);
+                w.WritePos(PlatPos);
+                w.WriteAngle(PlatYaw);
+            }
         }
 
         public void Read(BitReader r)
@@ -74,6 +86,13 @@ namespace ClimbTogether.Game.Players
             Ascent = r.ReadFixed(0.1f);
             H0 = ReadHand(r);
             H1 = ReadHand(r);
+            Platform = NetId.None; PlatPos = Vector3.zero; PlatYaw = 0f;
+            if (r.ReadBool())
+            {
+                Platform = NetId.Read(r);
+                PlatPos = r.ReadPos();
+                PlatYaw = r.ReadAngle();
+            }
             Sanitize();
         }
 
@@ -105,6 +124,7 @@ namespace ClimbTogether.Game.Players
         private void Sanitize()
         {
             if (!Valid(Pos)) Pos = Vector3.zero;
+            if (OnPlatform && (!Valid(PlatPos) || float.IsNaN(PlatYaw) || float.IsInfinity(PlatYaw))) { Platform = NetId.None; PlatPos = Vector3.zero; PlatYaw = 0f; }
             if (!Valid(Vel) || Vel.sqrMagnitude > 400f * 400f) Vel = Vector3.zero;
             if (float.IsNaN(Move.x) || float.IsNaN(Move.y)) Move = Vector2.zero;
             if (float.IsNaN(Ascent) || float.IsInfinity(Ascent)) Ascent = 0f;
@@ -114,7 +134,9 @@ namespace ClimbTogether.Game.Players
             !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) || float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z))
             && Mathf.Abs(v.x) < 1e6f && Mathf.Abs(v.y) < 1e6f && Mathf.Abs(v.z) < 1e6f;
 
-        private const float MaxExtrapolation = 0.25f, ExtrapolationDamping = 0.12f;
+        private const float MaxExtrapolation = 0.25f, ExtrapolationDamping = 0.12f, MaxPlatformSpeed = 10f;
+
+        private static float Damped(float ahead) => ExtrapolationDamping * (1f - Mathf.Exp(-ahead / ExtrapolationDamping));
 
         public static PoseState Lerp(in PoseState a, in PoseState b, float t)
         {
@@ -124,13 +146,24 @@ namespace ClimbTogether.Game.Players
             if (t > 1f)
             {
                 float ahead = Mathf.Min((t - 1f) * LocalPlayerSync.SendInterval, MaxExtrapolation);
-                o.Pos = b.Pos + b.Vel * (ExtrapolationDamping * (1f - Mathf.Exp(-ahead / ExtrapolationDamping)));
+                o.Pos = b.Pos + b.Vel * Damped(ahead);
                 o.Yaw = b.Yaw;
+                if (b.OnPlatform && a.Platform == b.Platform)
+                {
+                    Vector3 rel = Vector3.ClampMagnitude((b.PlatPos - a.PlatPos) / LocalPlayerSync.SendInterval, MaxPlatformSpeed);
+                    o.PlatPos = b.PlatPos + rel * Damped(ahead);
+                }
             }
             else
             {
                 o.Pos = Vector3.LerpUnclamped(a.Pos, b.Pos, t);
                 o.Yaw = a.Yaw + Mathf.DeltaAngle(a.Yaw, b.Yaw) * t;
+                if (a.Platform == b.Platform)
+                {
+                    o.PlatPos = Vector3.LerpUnclamped(a.PlatPos, b.PlatPos, t);
+                    o.PlatYaw = a.PlatYaw + Mathf.DeltaAngle(a.PlatYaw, b.PlatYaw) * t;
+                }
+                else if (t < 0.5f) { o.Platform = a.Platform; o.PlatPos = a.PlatPos; o.PlatYaw = a.PlatYaw; }
             }
             o.Pitch = Mathf.Lerp(a.Pitch, b.Pitch, tc);
             o.Vel = Vector3.Lerp(a.Vel, b.Vel, tc);
