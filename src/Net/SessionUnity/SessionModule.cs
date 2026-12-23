@@ -32,7 +32,7 @@ namespace ClimbTogether.Networking.SessionUnity
                 GameMvid = BuildInfo.GameMvid,
                 ModVersion = BuildInfo.ModVersion,
                 CanStart = CanStart,
-                DefaultJoinAddress = () => SteamMode ? null : CtConfig.LocalAddress.Value + ":" + CtConfig.EffectivePort,
+                DefaultJoinAddress = () => SteamMode ? null : CtConfig.LocalAddress.Value.Contains(":") ? CtConfig.LocalAddress.Value : CtConfig.LocalAddress.Value + ":" + CtConfig.EffectivePort,
             };
             Session = new NetSession(opt);
             Net.Backend = Session;
