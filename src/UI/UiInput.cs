@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using ClimbTogether.Game.World;
 using HarmonyLib;
 using UnityEngine;
@@ -177,6 +178,52 @@ namespace ClimbTogether.UI
         private static void Prefix(ref Vector2 ___currentLookVelocity)
         {
             if (UiInput.BlocksGameplay) ___currentLookVelocity = Vector2.zero;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class RawKeyBlockPatch
+    {
+        private static readonly Dictionary<MethodInfo, MethodInfo> Gated = new Dictionary<MethodInfo, MethodInfo>
+        {
+            [AccessTools.Method(typeof(Input), nameof(Input.GetKey), new[] { typeof(KeyCode) })] = AccessTools.Method(typeof(RawKeyBlockPatch), nameof(Key)),
+            [AccessTools.Method(typeof(Input), nameof(Input.GetKeyDown), new[] { typeof(KeyCode) })] = AccessTools.Method(typeof(RawKeyBlockPatch), nameof(KeyDown)),
+            [AccessTools.Method(typeof(Input), nameof(Input.GetKeyDown), new[] { typeof(string) })] = AccessTools.Method(typeof(RawKeyBlockPatch), nameof(NamedKeyDown)),
+            [AccessTools.PropertyGetter(typeof(Input), nameof(Input.anyKeyDown))] = AccessTools.Method(typeof(RawKeyBlockPatch), nameof(AnyKeyDown)),
+        };
+
+        private static bool Blocked => UiInput.Capturing && !CommandConsole.IsConsoleVisible();
+
+        private static bool Key(KeyCode k) => !Blocked && Input.GetKey(k);
+        private static bool KeyDown(KeyCode k) => !Blocked && Input.GetKeyDown(k);
+        private static bool NamedKeyDown(string k) => !Blocked && Input.GetKeyDown(k);
+        private static bool AnyKeyDown() => !UiInput.BlocksGameplay && Input.anyKeyDown;
+
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            var list = new List<MethodBase>
+            {
+                AccessTools.Method(typeof(CommandConsole), "LateUpdate"),
+                AccessTools.Method(typeof(CL_GameManager), "Update"),
+                AccessTools.Method(typeof(CL_UIManager), "Update"),
+                AccessTools.Method(typeof(ENT_Player), "LateUpdate"),
+                AccessTools.Method(typeof(UI_TabFade), "Update"),
+                AccessTools.Method(typeof(UI_SessionTracker), "Update"),
+                AccessTools.Method(typeof(UT_Framerate), "Update"),
+                AccessTools.Method(typeof(UT_OnPressKey.KeyEvent), nameof(UT_OnPressKey.KeyEvent.CheckPress)),
+            };
+            foreach (var m in list) if (m != null) yield return m;
+        }
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
+        {
+            int n = 0;
+            foreach (var i in instructions)
+            {
+                if (i.operand is MethodInfo m && Gated.TryGetValue(m, out var gated)) { i.operand = gated; n++; }
+                yield return i;
+            }
+            if (n == 0) CtLog.Warn($"[UI] {__originalMethod.DeclaringType?.Name}.{__originalMethod.Name}: no raw key read found");
         }
     }
 }
