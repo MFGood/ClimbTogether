@@ -25,7 +25,7 @@ namespace ClimbTogether.Game.Players
             _nextSend = 0f;
         }
 
-        public static void ResetRun() { _ascent = 0f; ForceResend(); }
+        public static void ResetRun() { _ascent = 0f; LocalCarrier.Reset(); ForceResend(); }
 
         public static int PosesSent;
 
@@ -127,8 +127,10 @@ namespace ClimbTogether.Game.Players
         private static PoseState Sample(ENT_Player p)
         {
             var s = new PoseState();
-            Vector3 pos = p.transform.position;
+            Vector3 pos = p.transform.position + PendingCarry(p);
             s.Level = LevelSpace.ToLocal(pos, out s.Pos);
+            if (LocalCarrier.TryGet(p, out s.Carrier, out var carrier))
+                s.CarrierPos = Quaternion.Inverse(carrier.rotation) * (pos - carrier.position);
             s.Yaw = p.transform.eulerAngles.y;
             float pitch = PlayerAccess.CamY(p);
             if (pitch > 180f) pitch -= 360f;
@@ -154,6 +156,12 @@ namespace ClimbTogether.Game.Players
                 s.H1 = SampleHand(p, p.hands[1], s.Level, s.Pos);
             }
             return s;
+        }
+
+        private static Vector3 PendingCarry(ENT_Player p)
+        {
+            var attached = p.GetSoftParent();
+            return attached != null && attached.IsParented() ? attached.GetPositionDeltaWorldDifference() : Vector3.zero;
         }
 
         private static HandPose SampleHand(ENT_Player p, ENT_Player.Hand h, ushort level, Vector3 bodyLocal)

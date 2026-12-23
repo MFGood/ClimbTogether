@@ -34,6 +34,7 @@ namespace ClimbTogether.Game.Players
         private CharacterAsset _asset;
         private float _verticalSpeed;
         private Vector3 _lastWorld;
+        private Vector3 _carried;
         private bool _hasLastWorld;
         private float _planarSpeed;
         private float _airTime;
@@ -121,13 +122,29 @@ namespace ClimbTogether.Game.Players
                 if (v > MaxPlanarSpeed) v = _planarSpeed;
                 if (Mathf.Abs(vy) > MaxPlanarSpeed * 2f) vy = _verticalSpeed;
                 float k = 1f - Mathf.Exp(-dt * 10f);
-                Vector3 raw = (worldPos - _lastWorld) / dt;
+                Vector3 raw = (worldPos - _lastWorld + _carried) / dt;
                 if (raw.sqrMagnitude < MaxPlanarSpeed * MaxPlanarSpeed * 4f) Velocity = Vector3.Lerp(Velocity, raw, k);
                 _planarSpeed = Mathf.Lerp(_planarSpeed, v, k);
                 _verticalSpeed = Mathf.Lerp(_verticalSpeed, vy, k);
             }
             _lastWorld = worldPos;
+            _carried = Vector3.zero;
             _hasLastWorld = true;
+        }
+
+        public void Carry(Vector3 by)
+        {
+            _lastWorld += by;
+            _carried += by;
+            for (int i = 0; i < 2; i++) _handSmoothed[i] += by;
+        }
+
+        public void Shift(Vector3 by)
+        {
+            if (Root == null) return;
+            Carry(by);
+            Root.transform.position += by;
+            HeadPosition += by;
         }
 
         public void LateApply()
@@ -214,7 +231,7 @@ namespace ClimbTogether.Game.Players
             if (Root == null || Visible == v && Root.activeSelf == v) return;
             Visible = v;
             Root.SetActive(v);
-            if (!v) { _handInit = false; _hasLastWorld = false; _planarSpeed = 0f; _verticalSpeed = 0f; _airTime = 0f; _feetInit = false; Velocity = Vector3.zero; }
+            if (!v) { _handInit = false; _hasLastWorld = false; _planarSpeed = 0f; _verticalSpeed = 0f; _airTime = 0f; _feetInit = false; _carried = Vector3.zero; Velocity = Vector3.zero; }
         }
 
         internal CharacterModel DetachModel()

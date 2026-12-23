@@ -31,6 +31,9 @@ namespace ClimbTogether.Game.Players
     {
         public ushort Level;
         public Vector3 Pos;
+        public NetId Carrier;
+        public Vector3 CarrierPos;
+        public Vector3 Lead;
         public float Yaw;
         public float Pitch;
         public Vector3 Vel;
@@ -47,6 +50,12 @@ namespace ClimbTogether.Game.Players
         {
             w.WriteVarUInt(Level);
             w.WritePos(Pos);
+            w.WriteBool(!Carrier.IsNone);
+            if (!Carrier.IsNone)
+            {
+                Carrier.Write(w);
+                w.WriteFixed(CarrierPos.x, CarrierPrecision); w.WriteFixed(CarrierPos.y, CarrierPrecision); w.WriteFixed(CarrierPos.z, CarrierPrecision);
+            }
             w.WriteAngle(Yaw);
             w.WriteRanged(Mathf.Clamp(Pitch, -90f, 90f), -90f, 90f, 10);
             w.WriteHalfVector3(Vel);
@@ -64,6 +73,12 @@ namespace ClimbTogether.Game.Players
         {
             Level = (ushort)r.ReadVarUInt();
             Pos = r.ReadPos();
+            Carrier = NetId.None; CarrierPos = Vector3.zero; Lead = Vector3.zero;
+            if (r.ReadBool())
+            {
+                Carrier = NetId.Read(r);
+                CarrierPos = new Vector3(r.ReadFixed(CarrierPrecision), r.ReadFixed(CarrierPrecision), r.ReadFixed(CarrierPrecision));
+            }
             Yaw = r.ReadAngle();
             Pitch = r.ReadRanged(-90f, 90f, 10);
             Vel = r.ReadHalfVector3();
@@ -87,6 +102,8 @@ namespace ClimbTogether.Game.Players
         }
 
         public const float ViewRange = 1.5f;
+        private const float CarrierPrecision = 0.002f;
+        private const float MaxCarrierDistance = 500f;
 
         private static HandPose ReadHand(BitReader r)
         {
@@ -105,6 +122,7 @@ namespace ClimbTogether.Game.Players
         private void Sanitize()
         {
             if (!Valid(Pos)) Pos = Vector3.zero;
+            if (!Valid(CarrierPos) || CarrierPos.sqrMagnitude > MaxCarrierDistance * MaxCarrierDistance) { Carrier = NetId.None; CarrierPos = Vector3.zero; }
             if (!Valid(Vel) || Vel.sqrMagnitude > 400f * 400f) Vel = Vector3.zero;
             if (float.IsNaN(Move.x) || float.IsNaN(Move.y)) Move = Vector2.zero;
             if (float.IsNaN(Ascent) || float.IsInfinity(Ascent)) Ascent = 0f;
@@ -118,18 +136,27 @@ namespace ClimbTogether.Game.Players
 
         public static PoseState Lerp(in PoseState a, in PoseState b, float t)
         {
-            if (a.Level != b.Level) return t < 0.5f ? a : b;
             float tc = Mathf.Clamp01(t);
+            bool sameCarrier = a.Carrier == b.Carrier;
+            if (a.Level != b.Level)
+            {
+                var s = t < 0.5f ? a : b;
+                if (sameCarrier) s.CarrierPos = Vector3.Lerp(a.CarrierPos, b.CarrierPos, tc);
+                return s;
+            }
             var o = b;
             if (t > 1f)
             {
                 float ahead = Mathf.Min((t - 1f) * LocalPlayerSync.SendInterval, MaxExtrapolation);
-                o.Pos = b.Pos + b.Vel * (ExtrapolationDamping * (1f - Mathf.Exp(-ahead / ExtrapolationDamping)));
+                o.Lead = b.Vel * (ExtrapolationDamping * (1f - Mathf.Exp(-ahead / ExtrapolationDamping)));
+                o.Pos = b.Pos + o.Lead;
                 o.Yaw = b.Yaw;
             }
             else
             {
                 o.Pos = Vector3.LerpUnclamped(a.Pos, b.Pos, t);
+                if (sameCarrier) o.CarrierPos = Vector3.LerpUnclamped(a.CarrierPos, b.CarrierPos, t);
+                else if (t < 0.5f) { o.Carrier = a.Carrier; o.CarrierPos = a.CarrierPos; }
                 o.Yaw = a.Yaw + Mathf.DeltaAngle(a.Yaw, b.Yaw) * t;
             }
             o.Pitch = Mathf.Lerp(a.Pitch, b.Pitch, tc);

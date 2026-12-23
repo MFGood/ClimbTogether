@@ -15,6 +15,11 @@ namespace ClimbTogether.Game.Players
         public bool HasState;
         public bool Resolved;
         public Vector3 WorldPos;
+        public Transform Carrier;
+        private Vector3 _carrierPos;
+        private Quaternion _carrierRot;
+        private Vector3 _slip;
+        private const float MaxSlip = 3f, SlipDecay = 12f;
         public double LastPoseTime;
         public readonly HeldSlot[] Held = new HeldSlot[HeldItems.Slots];
         public string Character = "";
@@ -25,12 +30,41 @@ namespace ClimbTogether.Game.Players
         public readonly float[] EventUntil = new float[2];
 
         public bool PoseDead => HasState && Current.Has(PoseFlags.Dead);
+
+        public Vector3 Slip(bool wasPlaced, Transform carrier, float dt, ref Vector3 world)
+        {
+            if (!wasPlaced) _slip = Vector3.zero;
+            else if (carrier != Carrier)
+            {
+                Vector3 gap = WorldPos - world;
+                _slip = gap.sqrMagnitude < MaxSlip * MaxSlip ? gap : Vector3.zero;
+            }
+            Vector3 before = _slip;
+            _slip = _slip.sqrMagnitude > 1e-6f ? _slip * Mathf.Exp(-dt * SlipDecay) : Vector3.zero;
+            world += _slip;
+            return _slip - before;
+        }
+
+        public void DropCarrier() { Carrier = null; _slip = Vector3.zero; }
+
+        public Vector3 FollowCarrier(Transform carrier)
+        {
+            bool same = carrier != null && carrier == Carrier;
+            Carrier = carrier;
+            if (carrier == null) return Vector3.zero;
+            Vector3 pos = carrier.position - LevelSpace.WorldOffset();
+            var rot = carrier.rotation;
+            Vector3 carried = same ? pos + rot * Current.CarrierPos - (_carrierPos + _carrierRot * Current.CarrierPos) : Vector3.zero;
+            _carrierPos = pos; _carrierRot = rot;
+            return carried;
+        }
     }
 
     internal static class RemotePlayers
     {
         public static readonly Dictionary<byte, RemotePlayer> All = new Dictionary<byte, RemotePlayer>();
         public const double StaleSeconds = 3.5;
+        private const float MaxCarrierDrift = 6f;
 
         public static RemotePlayer GetOrAdd(byte peer)
         {
@@ -81,7 +115,7 @@ namespace ClimbTogether.Game.Players
             foreach (var rp in All.Values)
             {
                 rp.Avatar?.Destroy();
-                rp.Avatar = null; rp.Proxy = null; rp.Buffer.Clear(); rp.HasState = false; rp.Resolved = false;
+                rp.Avatar = null; rp.Proxy = null; rp.Buffer.Clear(); rp.DropCarrier(); rp.HasState = false; rp.Resolved = false;
                 rp.LastPoseTime = 0;
                 var e = PlayerRegistry.Get(rp.Peer);
                 if (e != null)
@@ -109,6 +143,8 @@ namespace ClimbTogether.Game.Players
             if (rp == null) return;
             var s = rp.HasState ? rp.Current : default;
             s.Level = m.Level; s.Pos = m.LocalPos; s.Vel = Vector3.zero;
+            s.Carrier = NetId.None; s.CarrierPos = Vector3.zero; s.Lead = Vector3.zero;
+            rp.DropCarrier();
             rp.Buffer.Clear();
             rp.Buffer.Push(ctx.SentTime, in s);
         }
@@ -148,6 +184,7 @@ namespace ClimbTogether.Game.Players
                 if (stale || !rp.Buffer.SampleNow(out var s))
                 {
                     rp.Resolved = false;
+                    rp.DropCarrier();
                     entry.InWorld = false;
                     rp.Avatar?.SetVisible(false);
                     SetProxyActive(rp, false);
@@ -158,7 +195,10 @@ namespace ClimbTogether.Game.Players
                 entry.Ascent = Mathf.Max(entry.Ascent, s.Ascent);
 
                 bool dead = s.Has(PoseFlags.Dead) || !entry.Alive;
-                rp.Resolved = LevelSpace.TryToWorld(s.Level, s.Pos, out var world);
+                bool wasPlaced = rp.Resolved;
+                rp.Resolved = TryPlace(in s, out var world, out var carrier);
+                Vector3 carried = rp.Slip(wasPlaced && rp.Resolved, carrier, dt, ref world);
+                carried += rp.FollowCarrier(carrier);
                 if (rp.Resolved)
                 {
                     rp.WorldPos = world;
@@ -173,6 +213,7 @@ namespace ClimbTogether.Game.Players
                     rp.Avatar.SetVisible(show);
                     if (show)
                     {
+                        rp.Avatar.Carry(carried);
                         Vector3 h0 = HandWorld(rp, 0, in s, in s.H0, world, out bool g0);
                         Vector3 h1 = HandWorld(rp, 1, in s, in s.H1, world, out bool g1);
                         rp.Avatar.SetCharacter(rp.Character);
@@ -199,19 +240,51 @@ namespace ClimbTogether.Game.Players
 
         public static void LateTick()
         {
-            foreach (var rp in All.Values) rp.Avatar?.LateApply();
+            foreach (var rp in All.Values)
+            {
+                if (rp.Carrier != null && rp.Resolved) RideCarrier(rp);
+                rp.Avatar?.LateApply();
+            }
+        }
+
+        private static void RideCarrier(RemotePlayer rp)
+        {
+            Vector3 carried = rp.FollowCarrier(rp.Carrier);
+            if (carried == Vector3.zero) return;
+            rp.WorldPos += carried;
+            var entry = PlayerRegistry.Get(rp.Peer);
+            if (entry != null) entry.Position = rp.WorldPos;
+            if (rp.Avatar != null && rp.Avatar.Visible) rp.Avatar.Shift(carried);
+            if (rp.Proxy != null && rp.Proxy.gameObject.activeSelf) rp.Proxy.transform.position = rp.WorldPos;
+        }
+
+        private static bool TryPlace(in PoseState s, out Vector3 world, out Transform carrier)
+        {
+            carrier = null;
+            bool placed = LevelSpace.TryToWorld(s.Level, s.Pos, out world);
+            if (s.Carrier.IsNone || !StaticIds.TryResolve(s.Carrier, out var found)) return placed;
+            Vector3 carried = found.position + found.rotation * s.CarrierPos + s.Lead;
+            if (placed && (carried - world).sqrMagnitude > MaxCarrierDrift * MaxCarrierDrift) return true;
+            carrier = found;
+            world = carried;
+            return true;
         }
 
         private static Vector3 HandWorld(RemotePlayer rp, int i, in PoseState s, in HandPose h, Vector3 bodyWorld, out bool gripping)
         {
-            if (Time.time < rp.EventUntil[i])
+            bool riding = rp.Carrier != null;
+            if (!riding && Time.time < rp.EventUntil[i])
             {
                 gripping = rp.EventGrip[i];
                 if (gripping && LevelSpace.TryToWorld(rp.EventLevel[i], rp.EventPos[i], out var ew)) return ew;
                 if (!gripping) return rp.Avatar.ViewHand(i, bodyWorld, in s, in h);
             }
             gripping = h.IsGripping;
-            if (gripping && LevelSpace.TryToWorld(s.Level, s.Pos + h.RelPos, out var hw)) return hw;
+            if (gripping && LevelSpace.TryToWorld(s.Level, s.Pos + h.RelPos, out var hw))
+            {
+                if (!riding) return hw;
+                if (LevelSpace.TryToWorld(s.Level, s.Pos, out var levelBody)) return bodyWorld + hw - levelBody;
+            }
             gripping = false;
             return rp.Avatar.ViewHand(i, bodyWorld, in s, in h);
         }
