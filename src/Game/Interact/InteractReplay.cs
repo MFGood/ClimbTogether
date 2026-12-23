@@ -112,7 +112,7 @@ namespace ClimbTogether.Game.Interact
         }
 
 
-        private static bool Ledgered(CL_Button b) => b != null && !Lifts.IsLiftButton(b) && !Hatches.IsSeal(b) && !Computers.IsLocalOnly(b);
+        private static bool Ledgered(CL_Button b) => b != null && (!Lifts.IsLiftButton(b) || ZoneRides.IsBrake(b)) && !Hatches.IsSeal(b) && !Computers.IsLocalOnly(b);
 
         public static void Counted(NetId id, CL_Button b)
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using ClimbTogether.Networking;
@@ -39,12 +40,14 @@ namespace ClimbTogether.Game.Interact
         }
 
         private static readonly Dictionary<NetId, ZoneRide> _byId = new Dictionary<NetId, ZoneRide>();
+        private static readonly Dictionary<int, ZoneRide> _brakes = new Dictionary<int, ZoneRide>();
 
         public static int Held, Departures, Toasts, GosApplied;
         public const float Margin = 0.75f;
         public const float PastBelow = 3f;
         public const float ArmAbove = 15f;
         public const float ArmReach = 30f;
+        public const float BrakeDeck = 2f;
 
         public static bool Has(NetId id) => _byId.ContainsKey(id);
         public static bool AnyRides => _byId.Count > 0;
@@ -59,6 +62,7 @@ namespace ClimbTogether.Game.Interact
         {
             foreach (var r in _byId.Values) Release(r);
             _byId.Clear();
+            _brakes.Clear();
         }
 
         private static void Release(ZoneRide r)
@@ -130,12 +134,13 @@ namespace ClimbTogether.Game.Interact
                     r.Dir = d.sqrMagnitude > 1e-4f ? d.normalized : Vector3.forward;
                     r.Near = Vector3.Dot(zc.center - r.From, r.Dir) - (Mathf.Abs(r.Dir.x) * zc.extents.x + Mathf.Abs(r.Dir.z) * zc.extents.z);
                     FindCounters(r, root);
+                    FindBrakes(r, root);
                 }
                 bool wasRun = GameFields.TriggerZoneHasRun(tz);
                 r.Departed = wasRun;
                 if (!wasRun) { GameFields.TriggerZoneHasRun(tz) = true; Held++; }
                 _byId[id] = r;
-                CtLog.Info($"[Rides] level {level}: {r} rule {(rule == Rule.Aboard ? "aboard: everybody in '" + (r.Carrier != null ? r.Carrier.name : "?") + "'" : $"past: everybody at or beyond {r.Near:0.0} m along {r.Dir} from {r.From}")}{(wasRun ? " (already run here)" : ": zone held")}{(r.Counters.Count > 0 ? $", {r.Counters.Count} brake counter(s)" : "")}");
+                CtLog.Info($"[Rides] level {level}: {r} rule {(rule == Rule.Aboard ? "aboard: everybody in '" + (r.Carrier != null ? r.Carrier.name : "?") + "'" : $"past: everybody at or beyond {r.Near:0.0} m along {r.Dir} from {r.From}")}{(wasRun ? " (already run here)" : ": zone held")}{(r.Counters.Count > 0 ? $", {r.Counters.Count} brake counter(s), {_brakes.Values.Count(x => x == r)} brake button(s)" : "")}");
             }
         }
 
@@ -159,6 +164,50 @@ namespace ClimbTogether.Game.Interact
             }
         }
 
+        private static void FindBrakes(ZoneRide r, Transform root)
+        {
+            if (r.Counters.Count == 0) return;
+            foreach (var b in root.GetComponentsInChildren<CL_Button>(true))
+            {
+                if (b.activeEvent == null) continue;
+                for (int i = 0; i < b.activeEvent.GetPersistentEventCount(); i++)
+                {
+                    var target = b.activeEvent.GetPersistentTarget(i);
+                    if (target != null && r.Counters.Exists(c => c.counter == target)) _brakes[b.GetInstanceID()] = r;
+                }
+            }
+        }
+
+        public static bool IsBrake(CL_Button b) => b != null && _brakes.ContainsKey(b.GetInstanceID());
+
+        internal static bool BeforeBrake(CL_Button b)
+        {
+            if (Net.Suppressed) return true;
+            if (Net.IsHost) return HostMayBrake(b, Net.LocalPeer);
+            if (StaticIds.TryGet(b.transform, out var id)) Net.Send(new ButtonPress { Id = id }, Target.Host);
+            return false;
+        }
+
+        internal static bool HostMayBrake(CL_Button b, byte sender)
+        {
+            var r = _brakes[b.GetInstanceID()];
+            if (r.Departed || r.Braked) return true;
+            float deck = b.transform.position.y - BrakeDeck;
+            var riders = new List<RideMath.Rider>();
+            foreach (var p in PlayerRegistry.All)
+                if (p != null) riders.Add(new RideMath.Rider(p.Name, p.Alive, p.IsLocal || p.TargetObject != null, p.Position.y >= deck || Meets(r, p.Position)));
+            var missing = RideMath.Missing(riders);
+            if (missing.Count == 0)
+            {
+                CtLog.Info($"[Rides] {r}: every living player is up on the roof: brake '{b.name}' released by #{sender}");
+                return true;
+            }
+            string text = RideMath.WaitText("elevator brake", missing, "release", "climb up");
+            CtLog.Info($"[Rides] {r}: brake '{b.name}' pressed by #{sender} refused: {text}");
+            if (sender == Net.LocalPeer) TipText.Show(text); else Net.Send(new HatchWaitMsg { Text = text }, Target.ToPeer(sender));
+            return false;
+        }
+
         private static float ToFloat(object o, float dflt)
         {
             try { return o != null ? Convert.ToSingle(o) : dflt; } catch { return dflt; }
@@ -174,7 +223,11 @@ namespace ClimbTogether.Game.Interact
         }
 
         public static void OnLevelForgotten(ushort level) =>
-            LevelKeys.Forget(_byId, level, (_, r) => { if (!Net.Active) Release(r); });
+            LevelKeys.Forget(_byId, level, (_, r) =>
+            {
+                if (!Net.Active) Release(r);
+                foreach (var key in _brakes.Where(kv => kv.Value == r).Select(kv => kv.Key).ToList()) _brakes.Remove(key);
+            });
 
 
         internal static bool Meets(ZoneRide r, Vector3 p)

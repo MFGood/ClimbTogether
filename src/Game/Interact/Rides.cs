@@ -326,11 +326,13 @@ namespace ClimbTogether.Game.Interact
         }
 
 
-        public static bool IsRideButton(CL_Button b) => b != null && _byButton.ContainsKey(b.GetInstanceID());
+        public static bool IsRideButton(CL_Button b) => b != null && (_byButton.ContainsKey(b.GetInstanceID()) || ZoneRides.IsBrake(b));
 
         internal static bool BeforePress(CL_Button b)
         {
-            if (!Net.Active || b == null || !_byButton.TryGetValue(b.GetInstanceID(), out var r)) return true;
+            if (!Net.Active || b == null) return true;
+            if (ZoneRides.IsBrake(b)) return ZoneRides.BeforeBrake(b);
+            if (!_byButton.TryGetValue(b.GetInstanceID(), out var r)) return true;
             if (Net.Suppressed) { b.active = true; return true; }
             if (Net.IsClient)
             {
@@ -346,7 +348,9 @@ namespace ClimbTogether.Game.Interact
 
         internal static bool HostMayPress(CL_Button b, byte sender)
         {
-            if (b == null || !_byButton.TryGetValue(b.GetInstanceID(), out var r)) return true;
+            if (b == null) return true;
+            if (ZoneRides.IsBrake(b)) return ZoneRides.HostMayBrake(b, sender);
+            if (!_byButton.TryGetValue(b.GetInstanceID(), out var r)) return true;
             if (!HostGate(r, sender, $"button '{b.name}'")) return false;
             b.active = true;
             if (r.Timers.Count == 0) HostStarted(r, null);
