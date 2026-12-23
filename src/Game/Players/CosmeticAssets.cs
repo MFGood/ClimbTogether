@@ -17,6 +17,8 @@ namespace ClimbTogether.Game.Players
         private static readonly Dictionary<string, Object> _byKey = new Dictionary<string, Object>(StringComparer.Ordinal);
         private static readonly Dictionary<Type, FieldInfo[]> _fields = new Dictionary<Type, FieldInfo[]>();
         private static readonly HashSet<object> _seen = new HashSet<object>();
+        private static readonly List<KeyValuePair<Cosmetic_HandItem, string>> _extra = new List<KeyValuePair<Cosmetic_HandItem, string>>();
+        private static readonly HashSet<string> _handIds = new HashSet<string>(StringComparer.Ordinal);
         private static int _count = -1, _ordinal;
         private static float _next;
 
@@ -45,6 +47,30 @@ namespace ClimbTogether.Game.Players
             return o as T;
         }
 
+        public static void AddExtra(Cosmetic_HandItem hand, string owner)
+        {
+            if (hand == null || string.IsNullOrEmpty(owner)) return;
+            _extra.Add(new KeyValuePair<Cosmetic_HandItem, string>(hand, owner));
+            _count = -1;
+            _next = 0f;
+        }
+
+        public static void ClearExtra()
+        {
+            if (_extra.Count == 0) return;
+            _extra.Clear();
+            _count = -1;
+            _next = 0f;
+        }
+
+        public static bool HasHand(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            _next = 0f;
+            Ensure();
+            return _handIds.Contains(id);
+        }
+
         public static void Forget()
         {
             _keys.Clear();
@@ -61,12 +87,18 @@ namespace ClimbTogether.Game.Players
             List<Cosmetic_Base> all;
             try { all = CL_CosmeticManager.GetAllLoadedCosmetics(); }
             catch (Exception e) { CtLog.Debug("[Players] cosmetic assets: " + e.Message); return; }
-            int count = all != null ? all.Count : 0;
+            int count = (all != null ? all.Count : 0) + _extra.Count * 100000;
             if (count == _count) return;
             _count = count;
             Version++;
             _keys.Clear();
             _byKey.Clear();
+            _handIds.Clear();
+            foreach (var e in _extra)
+            {
+                try { if (e.Key != null) { Collect(e.Key.cosmeticData, e.Value); _handIds.Add(e.Value.Substring(e.Value.IndexOf(':') + 1)); } }
+                catch (Exception ex) { CtLog.Debug($"[Players] cosmetic assets of {e.Value}: {ex.Message}"); }
+            }
             if (all == null) return;
             foreach (var c in all)
             {
@@ -74,7 +106,7 @@ namespace ClimbTogether.Game.Players
                 if (string.IsNullOrEmpty(id)) continue;
                 try
                 {
-                    if (c is Cosmetic_HandItem hand) Collect(hand.cosmeticData, "hand:" + id);
+                    if (c is Cosmetic_HandItem hand) { _handIds.Add(id); Collect(hand.cosmeticData, "hand:" + id); }
                     else if (c is Cosmetic_Item item && item.handItemCosmetic != null) Collect(item.handItemCosmetic.cosmeticData, "item:" + id);
                 }
                 catch (Exception e) { CtLog.Debug($"[Players] cosmetic assets of {id}: {e.Message}"); }

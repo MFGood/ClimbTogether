@@ -97,6 +97,13 @@ namespace ClimbTogether.Game.Players
             SetVisible(false);
         }
 
+        public void ReloadCharacter()
+        {
+            string id = _characterId;
+            _characterId = null;
+            SetCharacter(id);
+        }
+
         public void SetCharacter(string id)
         {
             id = id ?? "";
