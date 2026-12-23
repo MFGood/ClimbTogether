@@ -74,7 +74,6 @@ namespace ClimbTogether.Game.Players
                 _why = "";
                 _framesIn = _bagFramesIn = _applied = _placed = _unbuilt = 0;
                 _failed.Clear();
-                _built = 0;
                 _nextStats = Time.unscaledTime + StatsInterval;
                 if (_peer != NetConst.InvalidPeer) CtLog.Info($"[Players] first person view: watching peer {_peer}");
             }
@@ -261,20 +260,6 @@ namespace ClimbTogether.Game.Players
             _logParts = true;
         }
 
-        private static int _built;
-
-        private static void LogBuilt(in ViewPart s, Renderer source, Mesh mesh)
-        {
-            _built++;
-            var mats = new System.Text.StringBuilder();
-            foreach (var m in source.sharedMaterials)
-            {
-                if (mats.Length > 0) mats.Append(", ");
-                mats.Append(m == null ? "null" : $"'{m.name}' ({(m.shader != null ? m.shader.name : "no shader")}, tex {(m.mainTexture != null ? m.mainTexture.name : "none")})");
-            }
-            string prefab = s.Source < _prefabs.Length && !string.IsNullOrEmpty(_prefabs[s.Source]) ? $" of '{_prefabs[s.Source]}'" : "";
-            CtLog.Info($"[Players] first person view: built part {s.Source}:{s.Path}{prefab} from '{source.name}' ({source.GetType().Name}) layer {s.Layer} cam {s.Cam}, mesh '{(mesh != null ? mesh.name : "-")}', materials {mats}");
-        }
 
         private static void Why(string why)
         {
@@ -571,7 +556,6 @@ namespace ClimbTogether.Game.Players
             part.Renderer.sortingLayerID = source.sortingLayerID;
             part.Renderer.shadowCastingMode = source.shadowCastingMode;
             part.Renderer.receiveShadows = source.receiveShadows;
-            if (s.Source >= ViewRoots.Item && _built < 60) LogBuilt(in s, source, go.GetComponent<MeshFilter>()?.sharedMesh);
             if (_looks.TryGetValue(s.Key, out var look)) ApplyLook(part, in look);
             return part;
         }

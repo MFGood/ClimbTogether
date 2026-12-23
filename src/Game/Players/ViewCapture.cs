@@ -64,7 +64,6 @@ namespace ClimbTogether.Game.Players
         public static void Reset()
         {
             _watchers.Clear();
-            _slotLogs = 0;
             _paths.Clear();
             _texts.Clear();
             _sentLooks.Clear();
@@ -224,37 +223,10 @@ namespace ClimbTogether.Game.Players
                     _slots[free] = item;
                     _slotPrefabs[free] = item.prefabName ?? "";
                     _slotsChanged = true;
-                    Guard(() => LogSlot(free, item));
                 }
             if (!_slotsChanged) return;
             _slotsChanged = false;
             Send(new ViewItemsMsg { Prefabs = _slotPrefabs }, Delivery.Reliable);
-        }
-
-        private static int _slotLogs;
-
-        private static void LogSlot(int slot, Item item)
-        {
-            if (_slotLogs >= 40) return;
-            _slotLogs++;
-            var drop = item.GetDropObject(false);
-            string cosmetic = "none";
-            try
-            {
-                var c = CL_CosmeticManager.GetActiveItemCosmetic(item.prefabName);
-                if (c != null) cosmetic = $"'{c.name}' mesh {(c.swapMesh != null ? c.swapMesh.name : "-")} material {(c.swapMaterial != null ? c.swapMaterial.name : "-")} item {(c.swapItem != null ? c.swapItem.name : "-")}";
-            }
-            catch (Exception e) { cosmetic = "? " + e.Message; }
-            var sb = new System.Text.StringBuilder();
-            if (drop != null)
-                foreach (var r in drop.GetComponentsInChildren<Renderer>(true))
-                {
-                    var mesh = r is SkinnedMeshRenderer sk ? sk.sharedMesh : r.TryGetComponent<MeshFilter>(out var f) ? f.sharedMesh : null;
-                    sb.Append($" | '{r.name}' {r.GetType().Name} on={r.enabled}/{r.gameObject.activeInHierarchy} layer {r.gameObject.layer} path {ViewIdentity.PathOf(r.transform, drop.transform)} mesh {(mesh != null ? mesh.name : "-")} block {r.HasPropertyBlock()}");
-                    foreach (var m in r.sharedMaterials)
-                        sb.Append(m == null ? " mat null" : $" mat '{m.name}' ({(m.shader != null ? m.shader.name : "-")}, tex {(m.mainTexture != null ? m.mainTexture.name : "none")})");
-                }
-            CtLog.Info($"[Players] view capture: bag slot {slot} holds '{item.prefabName}' (drop object '{(drop != null ? drop.name : "none")}', cosmetic {cosmetic}){sb}");
         }
 
         private static void Collect(ENT_Player p, int source, List<ViewPart> into, int max) =>

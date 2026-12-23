@@ -26,7 +26,7 @@ namespace ClimbTogether.UI
         private static string _adapterText;
         private static TMP_Text _targetLabel, _transportLabel, _voiceHeader, _warn, _state, _code, _voiceStatus, _players;
         private static Button _steam, _local, _host, _join, _copy, _invite, _leave;
-        private static RectTransform _transportRow, _codeRow, _voiceHostRow;
+        private static RectTransform _transportRow, _adapterRow, _codeRow, _voiceHostRow;
         private static Toggle _voiceOn;
         private static DarkMachine.UI.SubmitSlider _voiceRange;
         private static TMP_Text _voiceRangeValue;
@@ -200,12 +200,15 @@ namespace ClimbTogether.UI
             _name.onValueChanged.AddListener(_ => _nameDirty = true);
             _name.onEndEdit.AddListener(_ => SaveName());
 
-            _transportLabel = Label(_offline, "Connection");
             _transportRow = GameUi.Box(_offline, false, 10f, "Transport");
-            _steam = GameUi.Button(_transportRow, false, "Steam", 185f, 40f, () => SetTransport(TransportKind.Steam));
-            _local = GameUi.Button(_transportRow, false, "Local", 185f, 40f, () => SetTransport(TransportKind.Local));
-            _adapterLabel = Label(_offline, "Host adapter");
-            _adapter = GameUi.Button(_offline, false, "All adapters", 380f, 40f, NextAdapter);
+            _transportLabel = Label(_transportRow, "Connection");
+            GameUi.Size(_transportLabel, 110f, 40f);
+            _steam = GameUi.Button(_transportRow, false, "Steam", 125f, 40f, () => SetTransport(TransportKind.Steam));
+            _local = GameUi.Button(_transportRow, false, "Local", 125f, 40f, () => SetTransport(TransportKind.Local));
+            _adapterRow = GameUi.Box(_offline, false, 10f, "Adapter");
+            _adapterLabel = Label(_adapterRow, "Host adapter");
+            GameUi.Size(_adapterLabel, 110f, 40f);
+            _adapter = GameUi.Button(_adapterRow, false, "All adapters", 260f, 40f, NextAdapter);
 
             GameUi.Space(_offline, 6f);
             _host = GameUi.Button(_offline, true, "Host", 380f, 50f, () => { SaveName(); SessionControl.Host(); });
@@ -305,7 +308,6 @@ namespace ClimbTogether.UI
             bool safe = PatchVerifier.MultiplayerSafe;
             bool steam = IsSteam;
             bool hasTransport = CtConfig.Transport != null;
-            Hud.Show(_transportLabel, hasTransport);
             Hud.Show(_transportRow, hasTransport);
             if (hasTransport)
             {
@@ -320,8 +322,7 @@ namespace ClimbTogether.UI
                 if (_target.placeholder is TMP_Text ph) ph.text = steam ? "Paste a lobby code" : DefaultAddress();
             }
             bool showAdapter = !steam && CtConfig.HostAdapter != null;
-            Hud.Show(_adapterLabel, showAdapter);
-            Hud.Show(_adapter, showAdapter);
+            Hud.Show(_adapterRow, showAdapter);
             if (showAdapter) RefreshAdapter();
             _host.interactable = safe;
             _join.interactable = safe && (!steam || !string.IsNullOrWhiteSpace(_target.text));
@@ -428,14 +429,14 @@ namespace ClimbTogether.UI
             if (Networking.Transport.NetAdapters.IsAuto(key))
             {
                 var best = Networking.Transport.NetAdapters.BestGuess(list);
-                text = best != null ? $"All adapters (shows {best.Address})" : "All adapters";
+                text = best != null ? $"All ({best.Address})" : "All adapters";
             }
             else
             {
                 var a = Networking.Transport.NetAdapters.Find(key, list);
                 text = a != null ? a.Label : $"{key} (not connected)";
             }
-            text = UiStyle.Sanitize(text, 40);
+            text = UiStyle.Sanitize(text, 28);
             if (text != _adapterText) { _adapterText = text; GameUi.SetLabel(_adapter, text); }
         }
 
