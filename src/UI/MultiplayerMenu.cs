@@ -19,6 +19,11 @@ namespace ClimbTogether.UI
 
         private static RectTransform _offline, _online;
         private static TMP_InputField _name, _target;
+        private static TMP_Text _adapterLabel;
+        private static Button _adapter;
+        private static List<Networking.Transport.NetAdapter> _adapters;
+        private static float _adaptersAt = -100f;
+        private static string _adapterText;
         private static TMP_Text _targetLabel, _transportLabel, _voiceHeader, _warn, _state, _code, _voiceStatus, _players;
         private static Button _steam, _local, _host, _join, _copy, _invite, _leave;
         private static RectTransform _transportRow, _codeRow, _voiceHostRow;
@@ -199,6 +204,8 @@ namespace ClimbTogether.UI
             _transportRow = GameUi.Box(_offline, false, 10f, "Transport");
             _steam = GameUi.Button(_transportRow, false, "Steam", 185f, 40f, () => SetTransport(TransportKind.Steam));
             _local = GameUi.Button(_transportRow, false, "Local", 185f, 40f, () => SetTransport(TransportKind.Local));
+            _adapterLabel = Label(_offline, "Host adapter");
+            _adapter = GameUi.Button(_offline, false, "All adapters", 380f, 40f, NextAdapter);
 
             GameUi.Space(_offline, 6f);
             _host = GameUi.Button(_offline, true, "Host", 380f, 50f, () => { SaveName(); SessionControl.Host(); });
@@ -312,6 +319,10 @@ namespace ClimbTogether.UI
                 _target.SetTextWithoutNotify(steam ? _steamCode ?? "" : _address ?? "");
                 if (_target.placeholder is TMP_Text ph) ph.text = steam ? "Paste a lobby code" : DefaultAddress();
             }
+            bool showAdapter = !steam && CtConfig.HostAdapter != null;
+            Hud.Show(_adapterLabel, showAdapter);
+            Hud.Show(_adapter, showAdapter);
+            if (showAdapter) RefreshAdapter();
             _host.interactable = safe;
             _join.interactable = safe && (!steam || !string.IsNullOrWhiteSpace(_target.text));
         }
@@ -397,6 +408,46 @@ namespace ClimbTogether.UI
         private static void SetTransport(TransportKind k)
         {
             if (CtConfig.Transport != null && CtConfig.Transport.Value != k) CtConfig.Transport.Value = k;
+        }
+
+        private static List<Networking.Transport.NetAdapter> Adapters(bool force)
+        {
+            if (force || _adapters == null || Time.unscaledTime - _adaptersAt > 5f)
+            {
+                _adapters = Networking.Transport.NetAdapters.List();
+                _adaptersAt = Time.unscaledTime;
+            }
+            return _adapters;
+        }
+
+        private static void RefreshAdapter()
+        {
+            var list = Adapters(false);
+            string key = CtConfig.HostAdapter.Value;
+            string text;
+            if (Networking.Transport.NetAdapters.IsAuto(key))
+            {
+                var best = Networking.Transport.NetAdapters.BestGuess(list);
+                text = best != null ? $"All adapters (shows {best.Address})" : "All adapters";
+            }
+            else
+            {
+                var a = Networking.Transport.NetAdapters.Find(key, list);
+                text = a != null ? a.Label : $"{key} (not connected)";
+            }
+            text = UiStyle.Sanitize(text, 40);
+            if (text != _adapterText) { _adapterText = text; GameUi.SetLabel(_adapter, text); }
+        }
+
+        private static void NextAdapter()
+        {
+            if (CtConfig.HostAdapter == null) return;
+            var list = Adapters(true);
+            var cur = Networking.Transport.NetAdapters.Find(CtConfig.HostAdapter.Value, list);
+            int i = cur == null ? -1 : list.IndexOf(cur);
+            var next = i + 1 < list.Count ? list[i + 1] : null;
+            CtConfig.HostAdapter.Value = Networking.Transport.NetAdapters.KeyOf(next, list);
+            RefreshAdapter();
         }
 
         private static void Join()

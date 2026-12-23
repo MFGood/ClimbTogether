@@ -11,6 +11,7 @@ namespace ClimbTogether
         public static ConfigEntry<TransportKind> Transport;
         public static ConfigEntry<string> LocalAddress;
         public static ConfigEntry<int> LocalPort;
+        public static ConfigEntry<string> HostAdapter;
         public static ConfigEntry<int> SimLatencyMs;
         public static ConfigEntry<int> SimJitterMs;
         public static ConfigEntry<float> SimLossPercent;
@@ -43,6 +44,10 @@ namespace ClimbTogether
             Transport = ConfigKeys.Bind(ConfigKeys.Network, "Transport", TransportKind.Steam, "Steam = Steam lobbies + relay sockets (release). Local = direct TCP/UDP (LAN, testing).");
             LocalAddress = ConfigKeys.Bind(ConfigKeys.Network, "LocalAddress", "127.0.0.1", "Host address used by the Local transport when joining.");
             LocalPort = ConfigKeys.Bind(ConfigKeys.Network, "LocalPort", 27777, "Port used by the Local transport.");
+            HostAdapter = ConfigKeys.Bind(ConfigKeys.Network, "HostAdapter", "",
+                "Local transport, hosting: network adapter to listen on and show in the join code. Empty = all adapters (the join code shows " +
+                "the likeliest LAN address). Otherwise an adapter name (e.g. Ethernet, Wi-Fi) or one of its IPv4 addresses. A specific " +
+                "adapter does not accept 127.0.0.1 joins from this PC.");
             SimLatencyMs = ConfigKeys.Bind(ConfigKeys.Debug, "SimLatencyMs", 0, "Local transport: added one-way latency (ms).");
             SimJitterMs = ConfigKeys.Bind(ConfigKeys.Debug, "SimJitterMs", 0, "Local transport: random jitter (ms).");
             SimLossPercent = ConfigKeys.Bind(ConfigKeys.Debug, "SimLossPercent", 0f, "Local transport: unreliable packet loss (%).");
