@@ -42,7 +42,7 @@ namespace ClimbTogether.Game.Players
             bool changed = !_sent || _localMask != _lastSentMask;
             if (changed || _resend || now - _lastSentAt >= RefreshInterval)
             {
-                if (changed) CtLog.Info($"[Grab] my free reaching hands: {GrabReach.Describe(_localMask)} ({HandStates(p)})");
+                if (changed) CtLog.Debug($"[Grab] my free reaching hands: {GrabReach.Describe(_localMask)} ({HandStates(p)})");
                 _sent = true; _resend = false; _lastSentMask = _localMask; _lastSentAt = now;
                 Sent++;
                 Net.Send(new GrabReachMsg { Mask = _localMask }, Target.Others, Delivery.Reliable);
@@ -101,7 +101,7 @@ namespace ClimbTogether.Game.Players
             if (ctx.IsLocal) return;
             Received++;
             if (Table.Set(ctx.Sender, m.Mask, Time.unscaledTime))
-                CtLog.Info($"[Grab] {PlayerGrab.NameOf(ctx.Sender)} free reaching hands: {GrabReach.Describe(m.Mask)}");
+                CtLog.Debug($"[Grab] {PlayerGrab.NameOf(ctx.Sender)} free reaching hands: {GrabReach.Describe(m.Mask)}");
         }
 
 
