@@ -142,7 +142,7 @@ namespace ClimbTogether.Game.Players
             }
 
             float mouseX = 0f;
-            try { mouseX = Input.GetAxisRaw("Mouse X"); } catch { }
+            if (!SpectateKeys.Blocked) try { mouseX = Input.GetAxisRaw("Mouse X"); } catch { }
             if (Mathf.Abs(mouseX) > 0.001f) _orbitYaw += mouseX * 3f;
             else _orbitYaw = Mathf.LerpAngle(_orbitYaw, targetYaw, 1f - Mathf.Exp(-dt * 1.5f));
 

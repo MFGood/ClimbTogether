@@ -41,7 +41,7 @@ namespace ClimbTogether.Game.Players
             return false;
         }
 
-        private static bool Blocked => Notices.HotkeysBlocked;
+        internal static bool Blocked => Notices.HotkeysBlocked || World.WorldPause.MenuOpen;
 
         public static bool NextDown() { Ensure(); return Logged("next teammate", !Blocked && AnyDown(Next, NextDefaults)); }
         public static bool PrevDown() { Ensure(); return Logged("previous teammate", !Blocked && AnyDown(Prev, PrevDefaults)); }

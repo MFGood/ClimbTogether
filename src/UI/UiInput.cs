@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ClimbTogether.Game.World;
 using HarmonyLib;
 using UnityEngine;
 
@@ -9,6 +10,7 @@ namespace ClimbTogether.UI
     {
         private static bool _menuWantsCursor;
         private static bool _chatTyping;
+        private static bool _pauseMenu;
         private static int _releaseFrame = -1;
 
         private static bool _cursorTaken;
@@ -21,30 +23,43 @@ namespace ClimbTogether.UI
         internal static readonly Dictionary<string, bool> FrozenPressed = new Dictionary<string, bool>();
         internal static bool FreezeSnapshotPending;
 
+        private static bool Held => _menuWantsCursor || _chatTyping || _pauseMenu;
+
         public static bool Capturing => _menuWantsCursor || _chatTyping || Time.frameCount <= _releaseFrame;
+
+        public static bool BlocksGameplay => Capturing || WorldPause.MenuOpen;
 
         public static void SetMenuOpen(bool open)
         {
             if (open == _menuWantsCursor) return;
-            bool wasCapturing = _menuWantsCursor || _chatTyping;
+            bool wasHeld = Held;
             _menuWantsCursor = open;
             if (open) TakeCursor(); else RestoreCursor();
-            OnCaptureChanged(wasCapturing);
+            OnHeldChanged(wasHeld);
         }
 
         public static void SetChatTyping(bool typing)
         {
             if (typing == _chatTyping) return;
-            bool wasCapturing = _menuWantsCursor || _chatTyping;
+            bool wasHeld = Held;
             _chatTyping = typing;
-            OnCaptureChanged(wasCapturing);
+            OnHeldChanged(wasHeld);
         }
 
-        private static void OnCaptureChanged(bool wasCapturing)
+        internal static void SyncPauseMenu()
         {
-            bool now = _menuWantsCursor || _chatTyping;
-            if (now && !wasCapturing && Time.frameCount > _releaseFrame) { FrozenPressed.Clear(); FreezeSnapshotPending = true; }
-            if (!now && wasCapturing) _releaseFrame = Time.frameCount + 2;
+            bool open = WorldPause.MenuOpen;
+            if (open == _pauseMenu) return;
+            bool wasHeld = Held;
+            _pauseMenu = open;
+            OnHeldChanged(wasHeld);
+        }
+
+        private static void OnHeldChanged(bool wasHeld)
+        {
+            bool now = Held;
+            if (now && !wasHeld && Time.frameCount > _releaseFrame) { FrozenPressed.Clear(); FreezeSnapshotPending = true; }
+            if (!now && wasHeld) _releaseFrame = Time.frameCount + 2;
         }
 
         public static void Tick()
@@ -83,6 +98,7 @@ namespace ClimbTogether.UI
 
         public static bool IsGamePaused()
         {
+            if (WorldPause.MenuOpen) return true;
             try { return CL_GameManager.gMan != null && CL_GameManager.gMan.isPaused; } catch { return false; }
         }
 
@@ -106,11 +122,15 @@ namespace ClimbTogether.UI
         private static readonly AccessTools.FieldRef<InputManager, List<InputManager.VectorInput>> VectorsRef =
             AccessTools.FieldRefAccess<InputManager, List<InputManager.VectorInput>>("vectorInputs");
 
+        private static readonly HashSet<string> MenuActions = new HashSet<string> { "Pause", "Submit", "Cancel", "UIBackButton", "Navigate" };
+
         private static bool IsGrip(string name) => name == "Hand-Left" || name == "Hand-Right";
 
         private static void Postfix(InputManager __instance)
         {
-            if (!UiInput.Capturing || __instance == null) return;
+            UiInput.SyncPauseMenu();
+            if (!UiInput.BlocksGameplay || __instance == null) return;
+            bool menuActionsPass = !UiInput.Capturing;
             var buttons = ButtonsRef(__instance);
             if (buttons != null)
             {
@@ -122,7 +142,7 @@ namespace ClimbTogether.UI
                 }
                 foreach (var b in buttons)
                 {
-                    if (b == null) continue;
+                    if (b == null || menuActionsPass && MenuActions.Contains(b.name ?? "")) continue;
                     b.Down = false;
                     b.Up = false;
                     b.Pressed = b.name != null && UiInput.FrozenPressed.TryGetValue(b.name, out bool held) && held;
@@ -133,12 +153,30 @@ namespace ClimbTogether.UI
             {
                 foreach (var v in vectors)
                 {
-                    if (v == null) continue;
+                    if (v == null || menuActionsPass && MenuActions.Contains(v.name ?? "")) continue;
                     v.vector = Vector2.zero;
                     v.axis = 0f;
                     v.Pressed = false; v.Down = false; v.Up = false;
                 }
             }
+        }
+    }
+
+    [HarmonyPatch(typeof(InputManager), nameof(InputManager.GetLookVector))]
+    internal static class LookBlockPatch
+    {
+        private static void Postfix(ref Vector2 __result)
+        {
+            if (UiInput.BlocksGameplay) __result = Vector2.zero;
+        }
+    }
+
+    [HarmonyPatch(typeof(ENT_Player), "MouseLook")]
+    internal static class LookVelocityBlockPatch
+    {
+        private static void Prefix(ref Vector2 ___currentLookVelocity)
+        {
+            if (UiInput.BlocksGameplay) ___currentLookVelocity = Vector2.zero;
         }
     }
 }
