@@ -68,6 +68,7 @@ namespace ClimbTogether.Game.Players
             Active = false;
             Target = null;
             SetInside(null);
+            ViewGhost.SetSource(Networking.NetConst.InvalidPeer);
             Killcam.End();
             if (_camT != null) { _camT.localPosition = _camLocalPos; _camT.localRotation = _camLocalRot; }
             if (_player != null && _player.overlayCam != null) _player.overlayCam.enabled = _overlayWasEnabled;
@@ -77,7 +78,7 @@ namespace ClimbTogether.Game.Players
             _player = null;
         }
 
-        public static void Reset() { Killcam.End(); Killcam.ForgetLastHit(); SetInside(null); Active = false; Target = null; _camT = null; _player = null; _disabledColliders.Clear(); }
+        public static void Reset() { Killcam.End(); Killcam.ForgetLastHit(); SetInside(null); ViewGhost.SetSource(Networking.NetConst.InvalidPeer); Active = false; Target = null; _camT = null; _player = null; _disabledColliders.Clear(); }
 
         public static string TargetName => Target?.Name;
 
@@ -127,6 +128,7 @@ namespace ClimbTogether.Game.Players
 
             bool inside = FirstPerson && !Killcam.Active && Target != null && Target.Resolved && Target.Avatar != null && Target.Avatar.Visible;
             SetInside(inside ? Target.Avatar : null);
+            ViewGhost.SetSource(inside ? Target.Peer : Networking.NetConst.InvalidPeer);
 
             if (Killcam.Active) return;
             if (DeathFlow.TryGetPendingWorld(out var pendingWorld))
@@ -148,7 +150,12 @@ namespace ClimbTogether.Game.Players
             float dt = Time.unscaledDeltaTime;
             if (IsViewedFromInside(Target))
             {
-                EyeCamera(dt);
+                if (ViewGhost.Apply(_player, _camT, Target))
+                {
+                    _orbitYaw = Target.Current.Yaw;
+                    _eyeSnap = true;
+                }
+                else EyeCamera(dt);
                 return;
             }
             Vector3 focus;

@@ -21,6 +21,8 @@ namespace ClimbTogether.Game.Players
             Net.On<ItemSoundMsg>(ItemSounds.OnItemSound);
             Net.On<CharacterMsg>(CharacterChoice.OnCharacter);
             Net.On<HandActionMsg>(HandActionSync.OnAction);
+            Net.On<ViewWatchMsg>(ViewCapture.OnWatch);
+            Net.On<ViewFrameMsg>(ViewGhost.OnFrame);
             CharacterChoice.Bind();
             GrappleHooks.Init();
             Diagnostics.Register("Hook", GrappleHooks.Describe);
@@ -61,6 +63,8 @@ namespace ClimbTogether.Game.Players
         public override void OnSessionEnded(string reason)
         {
             DeathFlow.OnSessionEnded();
+            ViewGhost.SetSource(NetConst.InvalidPeer);
+            ViewCapture.Reset();
             Ragdolls.Clear();
             RemotePlayers.Clear();
             GrappleHooks.Reset();
@@ -89,6 +93,7 @@ namespace ClimbTogether.Game.Players
             RemotePlayers.OnSceneChanged();
             GrappleHooks.Reset();
             Spectator.Reset();
+            ViewGhost.OnSceneChanged();
             Ragdolls.Clear();
             TakeOverGuard.Clear();
             DeathFlow.ResetRun();
@@ -144,7 +149,7 @@ namespace ClimbTogether.Game.Players
             if (Spectator.InKillcam) sb.Append(" killcam(").Append(Killcam.KillerName ?? "-").Append(')');
             sb.Append(" held=").Append(HeldItems.Local[0].Prefab).Append('|').Append(HeldItems.Local[1].Prefab);
             if (HeldItems.Local[0].LampOn || HeldItems.Local[1].LampOn || HeldItems.Local[HeldItems.BodySlot].LampOn) sb.Append("(lamp)");
-            if (Spectator.Active) sb.Append(" spectating=").Append(Spectator.TargetName ?? "-").Append(DeathFlow.HasPendingRespawn ? " pending-respawn" : "");
+            if (Spectator.Active) sb.Append(" spectating=").Append(Spectator.TargetName ?? "-").Append(DeathFlow.HasPendingRespawn ? " pending-respawn" : "").Append(ViewGhost.Showing ? " first-person-stream" : "");
             sb.Append(" nextBreakroom=").Append(Breakrooms.NextAboveLocal());
             if (DeathFlow.GameOverRan) sb.Append(" GAMEOVER");
             return sb.ToString();
