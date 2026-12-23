@@ -312,16 +312,27 @@ namespace ClimbTogether.Game.Players
 
             var cam = Camera.main;
             bool near = cam != null && (cam.transform.position - (worldPos + Vector3.up * 1.0f)).sqrMagnitude < 1.3f * 1.3f;
-            if (near != _hiddenNear || _renderersDirty)
-            {
-                _hiddenNear = near;
-                _renderersDirty = false;
-                bool model = HasModel;
-                foreach (var r in _renderers) if (r != null) r.enabled = !near && !model;
-                _model?.SetRenderersEnabled(!near);
-            }
+            bool hide = near || _viewedFromInside;
+            if (hide != _hidden || _renderersDirty) SetHidden(hide);
 
-            UpdateHeld(held, Quaternion.Euler(Mathf.Clamp(pitch, -89f, 89f), yaw, 0f), near);
+            UpdateHeld(held, Quaternion.Euler(Mathf.Clamp(pitch, -89f, 89f), yaw, 0f), hide);
+        }
+
+        internal void SetViewedFromInside(bool on)
+        {
+            _viewedFromInside = on;
+            if (!on || Root == null) return;
+            SetHidden(true);
+            _heldHide = true;
+        }
+
+        private void SetHidden(bool hide)
+        {
+            _hidden = hide;
+            _renderersDirty = false;
+            bool model = HasModel;
+            foreach (var r in _renderers) if (r != null) r.enabled = !hide && !model;
+            _model?.SetRenderersEnabled(!hide);
         }
 
         private bool _heldHide;
@@ -391,7 +402,7 @@ namespace ClimbTogether.Game.Players
             return mask;
         }
 
-        private bool _hiddenNear;
+        private bool _hidden, _viewedFromInside;
 
         private static void PlaceArm(Transform arm, Vector3 a, Vector3 b)
         {

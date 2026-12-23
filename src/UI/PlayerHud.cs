@@ -88,7 +88,7 @@ namespace ClimbTogether.UI
             {
                 foreach (var rp in RemotePlayers.All.Values)
                 {
-                    if (rp.Avatar == null || !rp.Avatar.Visible) continue;
+                    if (rp.Avatar == null || !rp.Avatar.Visible || Spectator.IsViewedFromInside(rp)) continue;
                     var sp = cam.WorldToScreenPoint(rp.Avatar.HeadPosition + Vector3.up * 0.45f);
                     if (sp.z <= 0.1f || sp.z > 120f) continue;
                     if (used >= _names.Count)
@@ -146,7 +146,10 @@ namespace ClimbTogether.UI
             {
                 sb.Append("Spectating ").Append(Hud.NoParse(Spectator.TargetName));
                 string prev = Key("prev"), next = Key("next");
-                sb.Append("\n<size=80%><color=#999999>").Append(Hud.NoParse(prev)).Append("  |  ").Append(Hud.NoParse(next)).Append(" to switch</color></size>");
+                sb.Append("\n<size=80%><color=#999999>").Append(Hud.NoParse(prev)).Append("  |  ").Append(Hud.NoParse(next)).Append(" to switch");
+                string view = Key("view");
+                if (view.Length > 0) sb.Append("  |  ").Append(Hud.NoParse(view)).Append(Spectator.FirstPerson ? " for third person" : " for first person");
+                sb.Append("</color></size>");
             }
             else sb.Append("No living teammate to watch");
             string respawn = RespawnRulesModule.WaitingLine();

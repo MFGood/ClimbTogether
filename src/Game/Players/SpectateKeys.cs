@@ -6,11 +6,12 @@ namespace ClimbTogether.Game.Players
     internal static class SpectateKeys
     {
         public static ConfigEntry<KeyCode>[] Next, Prev;
-        public static ConfigEntry<KeyCode> SkipKillcam;
+        public static ConfigEntry<KeyCode> SkipKillcam, ToggleView;
 
         public static readonly KeyCode[] NextDefaults = { KeyCode.Mouse0, KeyCode.E, KeyCode.RightBracket };
         public static readonly KeyCode[] PrevDefaults = { KeyCode.Mouse1, KeyCode.Q, KeyCode.LeftBracket };
         public const KeyCode SkipDefault = KeyCode.Space;
+        public const KeyCode ViewDefault = KeyCode.Space;
 
         private static bool _bound;
 
@@ -30,6 +31,7 @@ namespace ClimbTogether.Game.Players
                     "While spectating: watch the previous living teammate (also skips the killcam). None = unused.");
             }
             SkipKillcam = ConfigKeys.Bind(ConfigKeys.Keys, "SkipKillcamKey", SkipDefault, "Ends the killcam after your death early. None = only the next / previous keys skip it.");
+            ToggleView = ConfigKeys.Bind(ConfigKeys.Keys, "SpectateViewKey", ViewDefault, "While spectating: switches between the third person and the first person view of the teammate. None = unused.");
         }
 
         private static bool Down(KeyCode k) => k != KeyCode.None && Notices.HotkeyDown(k);
@@ -46,6 +48,8 @@ namespace ClimbTogether.Game.Players
         public static bool NextDown() { Ensure(); return Logged("next teammate", !Blocked && AnyDown(Next, NextDefaults)); }
         public static bool PrevDown() { Ensure(); return Logged("previous teammate", !Blocked && AnyDown(Prev, PrevDefaults)); }
         public static bool SkipDown() { Ensure(); return Logged("skip killcam", !Blocked && Down(SkipKillcam != null ? SkipKillcam.Value : SkipDefault)); }
+
+        public static bool ViewDown() { Ensure(); return Logged("toggle view", !Blocked && Down(ToggleView != null ? ToggleView.Value : ViewDefault)); }
 
         private static bool Logged(string what, bool down)
         {

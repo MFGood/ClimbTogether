@@ -19,7 +19,15 @@ namespace ClimbTogether.Game.Players
         private static Vector3 _deathSpot;
         private static readonly List<RemotePlayer> _candidates = new List<RemotePlayer>();
         private static Vector3 _camVel;
+        private static RemoteAvatar _insideAvatar;
+        private static bool _eyeSnap;
+        private static float _eyeOffset;
+        private static Quaternion _eyeRot = Quaternion.identity;
         private static readonly List<Collider> _disabledColliders = new List<Collider>();
+
+        public static bool FirstPerson { get; private set; }
+
+        public static bool IsViewedFromInside(RemotePlayer rp) => _insideAvatar != null && rp != null && rp.Avatar == _insideAvatar;
 
         public static bool InKillcam => Active && Killcam.Active;
 
@@ -59,6 +67,7 @@ namespace ClimbTogether.Game.Players
             if (!Active) return;
             Active = false;
             Target = null;
+            SetInside(null);
             Killcam.End();
             if (_camT != null) { _camT.localPosition = _camLocalPos; _camT.localRotation = _camLocalRot; }
             if (_player != null && _player.overlayCam != null) _player.overlayCam.enabled = _overlayWasEnabled;
@@ -68,9 +77,19 @@ namespace ClimbTogether.Game.Players
             _player = null;
         }
 
-        public static void Reset() { Killcam.End(); Killcam.ForgetLastHit(); Active = false; Target = null; _camT = null; _player = null; _disabledColliders.Clear(); }
+        public static void Reset() { Killcam.End(); Killcam.ForgetLastHit(); SetInside(null); Active = false; Target = null; _camT = null; _player = null; _disabledColliders.Clear(); }
 
         public static string TargetName => Target?.Name;
+
+        private static void SetInside(RemoteAvatar avatar)
+        {
+            if (avatar == _insideAvatar) return;
+            _insideAvatar?.SetViewedFromInside(false);
+            _insideAvatar = avatar;
+            _insideAvatar?.SetViewedFromInside(true);
+            _eyeSnap = true;
+            _camVel = Vector3.zero;
+        }
 
         private static void PickTarget(int dir)
         {
@@ -98,12 +117,16 @@ namespace ClimbTogether.Game.Players
             }
             else if (next) PickTarget(+1);
             else if (prev) PickTarget(-1);
+            else if (Target != null && SpectateKeys.ViewDown()) FirstPerson = !FirstPerson;
             if (Target == null || !RemotePlayers.All.ContainsKey(Target.Peer) || Target.PoseDead
                 || (Networking.PlayerRegistry.Get(Target.Peer)?.Alive ?? false) == false)
             {
                 Target = null;
                 PickTarget(0);
             }
+
+            bool inside = FirstPerson && !Killcam.Active && Target != null && Target.Resolved && Target.Avatar != null && Target.Avatar.Visible;
+            SetInside(inside ? Target.Avatar : null);
 
             if (Killcam.Active) return;
             if (DeathFlow.TryGetPendingWorld(out var pendingWorld))
@@ -123,6 +146,11 @@ namespace ClimbTogether.Game.Players
                 _camVel = Vector3.zero;
             }
             float dt = Time.unscaledDeltaTime;
+            if (IsViewedFromInside(Target))
+            {
+                EyeCamera(dt);
+                return;
+            }
             Vector3 focus;
             float targetYaw;
             if (Target != null && Target.Resolved && Target.Avatar != null && Target.Avatar.Visible)
@@ -160,6 +188,17 @@ namespace ClimbTogether.Game.Players
             Vector3 pos = Vector3.SmoothDamp(_camT.position, desired, ref _camVel, 0.08f, Mathf.Infinity, dt);
             if ((pos - desired).sqrMagnitude > 25f) pos = desired;
             _camT.SetPositionAndRotation(pos, Quaternion.LookRotation((focus - pos).sqrMagnitude > 1e-4f ? focus - pos : rot * Vector3.forward));
+        }
+
+        private static void EyeCamera(float dt)
+        {
+            float offset = Target.Avatar.HeadPosition.y - Target.WorldPos.y;
+            var look = Quaternion.Euler(Mathf.Clamp(Target.Current.Pitch, -89f, 89f), Target.Current.Yaw, 0f);
+            _eyeOffset = _eyeSnap ? offset : Mathf.Lerp(_eyeOffset, offset, 1f - Mathf.Exp(-dt * 14f));
+            _eyeRot = _eyeSnap ? look : Quaternion.Slerp(_eyeRot, look, 1f - Mathf.Exp(-dt * 30f));
+            _eyeSnap = false;
+            _orbitYaw = Target.Current.Yaw;
+            _camT.SetPositionAndRotation(Target.WorldPos + Vector3.up * _eyeOffset, _eyeRot);
         }
     }
 }
