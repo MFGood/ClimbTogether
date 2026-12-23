@@ -275,7 +275,7 @@ namespace ClimbTogether.Game.Players
                     part.Color = sr.color;
                 }
                 else if (r.TryGetComponent<TMP_Text>(out var text)) SendText(in part, text);
-                if (into == _hands) CollectProps(r, (byte)into.Count);
+                if (into == _hands) CollectProps(r, (byte)into.Count, true);
                 into.Add(part);
             }
         }
@@ -290,11 +290,11 @@ namespace ClimbTogether.Game.Players
             Send(in msg, Delivery.Reliable);
         }
 
-        private static void CollectProps(Renderer r, byte part)
+        private static void CollectProps(Renderer r, byte part, bool shared)
         {
             var mat = r.sharedMaterial;
             if (mat == null) return;
-            bool own = mat.name.EndsWith("(Instance)", StringComparison.Ordinal);
+            bool own = shared || mat.name.EndsWith("(Instance)", StringComparison.Ordinal);
             bool block = r.HasPropertyBlock();
             if (!own && !block) return;
             if (_block == null) _block = new MaterialPropertyBlock();

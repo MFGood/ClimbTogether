@@ -375,9 +375,16 @@ namespace ClimbTogether.Game.Players
             if (_sources.TryGetValue(source, out var found)) return found;
             _sources[source] = found = new Dictionary<ushort, Renderer>();
             var root = SourceRoot(p, source);
-            if (root != null) foreach (var r in root.GetComponentsInChildren<Renderer>(true)) found[ViewIdentity.PathOf(r.transform, root)] = r;
+            if (root == null) return found;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                ushort path = ViewIdentity.PathOf(r.transform, root);
+                if (!found.TryGetValue(path, out var old) || old == null || !Drawable(old) && Drawable(r)) found[path] = r;
+            }
             return found;
         }
+
+        private static bool Drawable(Renderer r) => r is SpriteRenderer || r is MeshRenderer || r is SkinnedMeshRenderer;
 
         internal static ParticleSystem FindEffect(ENT_Player p, int source, ushort path)
         {
@@ -387,7 +394,7 @@ namespace ClimbTogether.Game.Players
 
         private static void SetPrefab(int source, string prefab)
         {
-            if ((_prefabs[source] ?? "") == prefab) return;
+            if (string.IsNullOrEmpty(prefab) || (_prefabs[source] ?? "") == prefab) return;
             _prefabs[source] = prefab;
             _sources.Remove(source);
             _stale.Clear();
@@ -458,7 +465,7 @@ namespace ClimbTogether.Game.Players
         {
             var sources = SourcesOf(p, s.Source);
             sources.TryGetValue(s.Path, out var source);
-            if (source == null && s.Sprite != 0)
+            if (source == null && s.Sprite != 0 && s.Source < ViewRoots.Item)
             {
                 foreach (var r in sources.Values) if (r is SpriteRenderer) { source = r; break; }
                 if (source == null) foreach (var r in SourcesOf(p, 0).Values) if (r is SpriteRenderer) { source = r; break; }
