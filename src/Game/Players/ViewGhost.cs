@@ -609,9 +609,16 @@ namespace ClimbTogether.Game.Players
 
         private static int _spriteLogs;
 
+        internal static void ForgetSprites()
+        {
+            _sprites.Clear();
+            _missing.Clear();
+        }
+
         internal static Sprite FindSprite(uint key)
         {
             if (key == 0) return null;
+            if (ViewIdentity.KeysChanged) ForgetSprites();
             if (_sprites.TryGetValue(key, out var sprite) && sprite != null) return sprite;
             if (_missing.TryGetValue(key, out float retry) && Time.unscaledTime < retry) return null;
             _sprites.Clear();

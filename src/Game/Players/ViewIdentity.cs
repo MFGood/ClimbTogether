@@ -17,6 +17,19 @@ namespace ClimbTogether.Game.Players
         private static readonly Dictionary<Shader, Property[]> _properties = new Dictionary<Shader, Property[]>();
         private static readonly Dictionary<Shader, KeyValuePair<int, string>[]> _textures = new Dictionary<Shader, KeyValuePair<int, string>[]>();
         private static readonly Dictionary<Sprite, uint> _spriteKeys = new Dictionary<Sprite, uint>();
+        private static int _keysVersion = -1;
+
+        public static bool KeysChanged
+        {
+            get
+            {
+                CosmeticAssets.Refresh();
+                if (_keysVersion == CosmeticAssets.Version) return false;
+                _keysVersion = CosmeticAssets.Version;
+                _spriteKeys.Clear();
+                return true;
+            }
+        }
 
         private static uint Mix(uint h, string s)
         {
@@ -47,6 +60,7 @@ namespace ClimbTogether.Game.Players
         public static uint SpriteKey(Sprite s)
         {
             if (s == null) return 0;
+            if (KeysChanged) ViewGhost.ForgetSprites();
             if (_spriteKeys.TryGetValue(s, out uint key)) return key;
             var rect = s.rect;
             string owner = CosmeticAssets.KeyOf(s);

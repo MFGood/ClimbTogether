@@ -21,6 +21,9 @@ namespace ClimbTogether.Game.Players
         private static float _next;
 
         public static int Assets => _keys.Count;
+        public static int Version { get; private set; }
+
+        public static void Refresh() => Ensure();
 
         public static string KeyOf(Object o)
         {
@@ -61,6 +64,7 @@ namespace ClimbTogether.Game.Players
             int count = all != null ? all.Count : 0;
             if (count == _count) return;
             _count = count;
+            Version++;
             _keys.Clear();
             _byKey.Clear();
             if (all == null) return;
