@@ -105,7 +105,7 @@ namespace ClimbTogether.UI.Lobby
             if (mode.gamemodeSettings == null) return r;
             foreach (var s in mode.gamemodeSettings)
                 if (s != null && !string.IsNullOrEmpty(s.id) && mode.HasActiveSetting(s.id)) r.Add(s.id);
-            Game.Economy.CoopPerks.CoopPerkConfig.StampSettings(r);
+            Game.World.RunSettings.Stamp(r);
             return r;
         }
 

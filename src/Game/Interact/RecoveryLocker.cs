@@ -38,6 +38,7 @@ namespace ClimbTogether.Game.Interact
 
         private static readonly AccessTools.FieldRef<ENV_ItemRecoverer, bool> HasPurchased = AccessTools.FieldRefAccess<ENV_ItemRecoverer, bool>("hasPurchased");
 
+        private static readonly List<(Item item, SaveableInfo info)> _dropped = new List<(Item, SaveableInfo)>();
         private static bool _allowSave;
         private static string _pendingJson;
         private static NetId? _pendingBought;
@@ -48,7 +49,7 @@ namespace ClimbTogether.Game.Interact
             JoinSync.Register("recovery", 60, WriteJoin, ReadJoin);
         }
 
-        internal static void Reset() { _pendingJson = null; _pendingBought = null; _allowSave = false; }
+        internal static void Reset() { _pendingJson = null; _pendingBought = null; _allowSave = false; _dropped.Clear(); }
 
         public static bool IsPoolFlag(string name) => name != null && name.StartsWith(FlagPrefix, StringComparison.Ordinal);
 
@@ -94,6 +95,22 @@ namespace ClimbTogether.Game.Interact
             catch { return null; }
         }
 
+        internal static void ForgetDropped() => _dropped.Clear();
+
+        internal static void NoteDropped(Item item)
+        {
+            if (!item.HasTag("blockrecover")) _dropped.Add((item, item.GetSaveInfo()));
+        }
+
+        internal static void ForgetPickedUp(Item item) => _dropped.RemoveAll(d => d.item == item);
+
+        private static void AddDropped(ENV_ItemRecoverer.ItemRecoveryPool pool)
+        {
+            foreach (var d in _dropped)
+                if (!pool.itemData.Exists(i => i.id == d.info.id)) pool.itemData.Add(d.info);
+            _dropped.Clear();
+        }
+
         internal static void RecordBeforeWipe(ENT_Player p, bool bonds)
         {
             if (!Net.Active || p == null || bonds || CL_GameManager.gMan == null) return;
@@ -107,6 +124,7 @@ namespace ClimbTogether.Game.Interact
             var after = Parse(ReadPool());
             if (after == null) return;
             DropEntangledMirrors(after, known);
+            AddDropped(after);
             int added = after.itemData.Count - before.itemData.Count;
             string json = JsonUtility.ToJson(after);
             WritePool(json);

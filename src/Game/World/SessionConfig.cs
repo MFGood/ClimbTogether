@@ -159,7 +159,7 @@ namespace ClimbTogether.Game.World
                     var ids = save.GetActiveSettingsAsStringList(GamemodeName);
                     if (ids != null) ActiveSettings.AddRange(ids);
                 }
-                Economy.CoopPerks.CoopPerkConfig.StampSettings(ActiveSettings);
+                RunSettings.Stamp(ActiveSettings);
                 var settings = SettingsManager.settings;
                 if (settings != null)
                 {

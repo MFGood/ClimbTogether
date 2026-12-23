@@ -82,6 +82,7 @@ namespace ClimbTogether.Game.Players
         private static Vector3 _guardPos, _guardLast;
         private static Quaternion _guardRot;
         private static int _guardFixes;
+        internal const string DeathType = "rejoin";
         internal static bool Restoring, Capturing;
         private const float GuardSeconds = 4f, GuardRadius = 6f;
 
@@ -584,7 +585,7 @@ namespace ClimbTogether.Game.Players
                 CtLog.Info("[Rejoin] the record says dead: back to spectating");
                 _guardUntil = 0f;
                 EndShield(0f);
-                try { p.Kill("rejoin", null); } catch (Exception e) { CtLog.Warn("[Rejoin] kill: " + e.Message); }
+                try { p.Kill(DeathType, null); } catch (Exception e) { CtLog.Warn("[Rejoin] kill: " + e.Message); }
             }
             EndShield(3f);
             Settled = true;
@@ -618,7 +619,7 @@ namespace ClimbTogether.Game.Players
             if (!Spectator.IsOutOfPlay(p))
             {
                 if (known) DeathFlow.SetNextDeathSpot(rec.Level, new Vector3(rec.X, rec.Y, rec.Z));
-                try { p.Kill("rejoin", null); } catch (Exception e) { CtLog.Warn("[Rejoin] kill: " + e.Message); }
+                try { p.Kill(DeathType, null); } catch (Exception e) { CtLog.Warn("[Rejoin] kill: " + e.Message); }
                 DeathFlow.SetNextDeathSpot(LevelSpace.NoLevel, Vector3.zero);
             }
             Settled = true;

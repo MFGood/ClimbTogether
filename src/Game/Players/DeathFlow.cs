@@ -125,11 +125,13 @@ namespace ClimbTogether.Game.Players
             ushort lvl = LevelSpace.ToLocal(p.transform.position, out var local);
             if (_nextDeathLevel != LevelSpace.NoLevel) { lvl = _nextDeathLevel; local = _nextDeathLocal; _nextDeathLevel = LevelSpace.NoLevel; }
             CtLog.Info($"[Players] local player died ({type}) in level {lvl}; spectating until respawn");
+            int dropped = DeathDrops.DropAll(p, _localDeathType);
             try { p.KillEffects(type ?? ""); } catch { }
             _hasPending = false;
             _deadSince = Time.unscaledTime;
             Spectator.Begin(p, _localDeathType, killInfo);
             Net.Send(new DiedMsg { Type = _localDeathType, Level = lvl, LocalPos = local }, Target.All, Delivery.Reliable);
+            if (dropped > 0) Rejoin.ReportNow();
         }
 
         public static void OnRespawnAssign(RespawnAssignMsg m, MessageContext ctx)

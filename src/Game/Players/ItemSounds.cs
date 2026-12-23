@@ -38,6 +38,8 @@ namespace ClimbTogether.Game.Players
 
         public static int Sent, Played, Unresolved;
 
+        internal static bool DropsMuted;
+
         internal static void AfterHandlerSound(UT_AudioClipHandler h, string sound, float volume)
         {
             if (!Net.Active || Net.Suppressed || h == null || string.IsNullOrEmpty(sound)) return;
@@ -56,7 +58,7 @@ namespace ClimbTogether.Game.Players
 
         internal static void AfterLocalDrop(Inventory inv, Item item)
         {
-            if (!Net.Active || Net.Suppressed || item == null || inv != Inventory.instance) return;
+            if (DropsMuted || !Net.Active || Net.Suppressed || item == null || inv != Inventory.instance) return;
             int hand = 0;
             if (inv.itemHands != null)
                 for (int i = 0; i < inv.itemHands.Length && i < 2; i++) if (inv.itemHands[i]?.currentItem == item) hand = i;

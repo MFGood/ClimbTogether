@@ -320,7 +320,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
 
         public override void Init()
         {
-            CoopPerkConfig.Bind();
+            CoopPerkConfig.Setting.Bind();
             SpookyNet.Init();
             EntangledStore.Init();
         }

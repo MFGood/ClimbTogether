@@ -198,6 +198,7 @@ namespace ClimbTogether.Game.Interact
             if (ni == null) { Ledger.ApplyLater(id, LedgerKind.ItemTaken); return; }
             var item = ni.ItemObject != null ? ni.ItemObject.itemData : null;
             if (item != null && item.inventory != null) { Replicator.Unregister(ni); return; }
+            RecoveryLocker.ForgetPickedUp(item);
             Replicator.Unregister(ni);
             using (Net.Suppress())
             {
