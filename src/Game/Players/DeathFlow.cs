@@ -209,6 +209,7 @@ namespace ClimbTogether.Game.Players
             {
                 TakeOverGuard.ReleaseAll();
                 p.Revive();
+                if (CL_GameManager.gMan != null) CL_GameManager.gMan.lockPlayer = false;
                 p.GetTagger()?.RemoveTag("Dead");
                 p.Teleport(world, Quaternion.Euler(0f, yaw, 0f));
                 p.SetPlayerRotation(new Vector3(0f, yaw, 0f));

@@ -150,7 +150,7 @@ namespace ClimbTogether.Game.Players
 
         public override bool Damage(Damageable.DamageInfo info)
         {
-            if (info == null || dead || !damageable) return false;
+            if (info == null || dead || !damageable || !isActiveAndEnabled) return false;
             if (!MayForward(info)) { _OnDamage?.Invoke(info); return false; }
             var m = new ProxyHitMsg
             {
@@ -181,12 +181,13 @@ namespace ClimbTogether.Game.Players
 
         public override void Kill(string type = "", Damageable.DamageInfo damageInfo = null)
         {
-            if (dead) return;
+            if (dead || !isActiveAndEnabled) return;
             ForwardHost(new ProxyKillMsg { Type = type ?? "" });
         }
 
         public override void AddForce(Vector3 v, string source = "")
         {
+            if (!isActiveAndEnabled) return;
             _pendingForce += v;
             if (!string.IsNullOrEmpty(source)) _pendingForceSource = source;
         }
@@ -199,11 +200,16 @@ namespace ClimbTogether.Game.Players
 
         public override void AddForceAtPosition(Vector3 v, Vector3 p, string source = "") => AddForce(v, source);
 
-        public override void TonguePull(Vector3 v) { _pendingTongue += v; }
+        public override void TonguePull(Vector3 v) { if (isActiveAndEnabled) _pendingTongue += v; }
 
         public override void SetForce(Vector3 v)
         {
             if (MayForward()) Forward(new ProxyForceMsg { Kind = ProxyForceKind.SetForce, Force = v, Source = "" });
+        }
+
+        internal void ClampToAxis(Vector3 axis)
+        {
+            if (isActiveAndEnabled && MayForward()) Forward(new ProxyForceMsg { Kind = ProxyForceKind.ClampToAxis, Force = axis, Source = "" });
         }
 
         public override void AddAcceleration(Vector3 v)

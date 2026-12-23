@@ -16,6 +16,8 @@ namespace ClimbTogether.Networking
         public float Ascent;
         public GameObject TargetObject;
         public GameEntity Entity;
+        public bool InWorld;
+        public bool Targetable => Alive && InWorld && TargetObject != null;
         public override string ToString() => $"{Name}#{Peer}{(IsLocal ? "(local)" : "")}{(Alive ? "" : "(dead)")}";
     }
 
@@ -59,13 +61,13 @@ namespace ClimbTogether.Networking
             get { int n = 0; for (int i = 0; i < _players.Count; i++) if (_players[i].Alive) n++; return n; }
         }
 
-        public static NetPlayer NearestAlive(Vector3 pos)
+        public static NetPlayer NearestTargetable(Vector3 pos)
         {
             NetPlayer best = null; float bestD = float.MaxValue;
             for (int i = 0; i < _players.Count; i++)
             {
                 var p = _players[i];
-                if (!p.Alive || p.TargetObject == null) continue;
+                if (!p.Targetable) continue;
                 float d = (p.Position - pos).sqrMagnitude;
                 if (d < bestD) { bestD = d; best = p; }
             }

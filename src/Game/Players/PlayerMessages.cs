@@ -176,7 +176,7 @@ namespace ClimbTogether.Game.Players
         }
     }
 
-    public enum ProxyForceKind : byte { AddForce = 0, AddForceMaxVel = 1, TonguePull = 2, SetForce = 3, Acceleration = 4 }
+    public enum ProxyForceKind : byte { AddForce = 0, AddForceMaxVel = 1, TonguePull = 2, SetForce = 3, Acceleration = 4, ClampToAxis = 5 }
 
     [NetMessage(MsgIds.PlayersBase + 11, RateLimit = 120)]
     public struct ProxyForceMsg : INetMessage

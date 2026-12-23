@@ -39,6 +39,26 @@ namespace ClimbTogether.Game.Entities
 
         private static readonly HashSet<Transform> _seen = new HashSet<Transform>();
 
+        internal static bool Sees(AISightComponent sight, Transform target)
+        {
+            if (sight == null || target == null || sight.eyeObject == null || !sight.active || CL_GameManager.noTarget) return false;
+            if (sight.canAlwaysSeeTarget) return true;
+            if (!sight.IsPositionInVisionCone(target.position)) return false;
+            float range = sight.sightDistance;
+            if (target.TryGetComponent<GameEntity>(out var ge)) range *= Mathf.Lerp(1f, ge.GetVisibility(), sight.visibilityBlend);
+            Vector3 eye = sight.eyeObject.position;
+            bool backfaces = Physics.queriesHitBackfaces;
+            if (sight.seeBackface) Physics.queriesHitBackfaces = true;
+            bool hit = Physics.Raycast(eye, target.position - eye, out var info, range, sight.sightMask);
+            Physics.queriesHitBackfaces = backfaces;
+            if (!hit) return false;
+            var tr = info.collider.transform;
+            if (tr == target) return true;
+            if (!info.collider.TryGetComponent<Hitbox>(out var hb)) return false;
+            var owner = hb.GetGameEntity();
+            return owner != null && owner.transform == target;
+        }
+
         internal static void CheckForNearest(AITargetComponent tc, Vector3 pos, float scanRadius, AISightComponent sight, Transform self)
         {
             ref var buf = ref Cache(tc);
@@ -69,7 +89,7 @@ namespace ClimbTogether.Game.Entities
                 if (tagger.HasTag("Dead")) continue;
                 float d = (tr.position - pos).sqrMagnitude;
                 if (d >= bestD) continue;
-                if (sight != null && !sight.CanSeeTarget(tr, true)) continue;
+                if (sight != null && !sight.CanSeeTarget(tr)) continue;
                 bestD = d; bestT = tr; bestTag = tagger; bestE = ent;
             }
             if (bestT == null) return;
@@ -86,23 +106,24 @@ namespace ClimbTogether.Game.Entities
             if (cur == null) return;
             var curP = AIPlayer.ForTransform(cur);
             if (curP == null) return;
-            if (curP.Alive && !Due(ai)) return;
+            if (curP.Targetable && !Due(ai)) return;
             Vector3 pos = ai.transform.position;
-            float curD = curP.Alive ? Vector3.Distance(pos, cur.position) : float.MaxValue;
+            float curD = curP.Targetable ? Vector3.Distance(pos, cur.position) : float.MaxValue;
             NetPlayer best = null; float bestD = curD * SwitchRatio;
             var all = PlayerRegistry.All;
             for (int i = 0; i < all.Count; i++)
             {
                 var p = all[i];
-                if (p == curP || !p.Alive || p.TargetObject == null) continue;
+                if (p == curP || !p.Targetable) continue;
                 float d = Vector3.Distance(pos, p.Position);
                 if (d >= bestD || d > ai.sight.sightDistance) continue;
-                if (!ai.sight.CanSeeTarget(p.TargetObject.transform, true)) continue;
+                if (!Sees(ai.sight, p.TargetObject.transform)) continue;
                 best = p; bestD = d;
             }
             if (best == null) return;
             ai.targetComponent.SetTarget(best.TargetObject.transform);
             ai.target = best.TargetObject.transform;
+            ai.sight.SetTargetAsVisible(ai.target);
             Retargets++;
         }
     }
@@ -147,10 +168,11 @@ namespace ClimbTogether.Game.Entities
             var net = EntityNet.Of(__instance);
             if (net != null ? !net.HasAuthority : !Net.IsHost) return;
             var cur = AIPlayer.ForTransform(__instance.target);
-            if ((cur == null || cur.Alive) && !Targeting.Due(__instance)) return;
-            var n = PlayerRegistry.NearestAlive(__instance.transform.position);
-            if (n == null || n.TargetObject == null || n == cur) return;
-            if (cur != null && cur.Alive)
+            bool lost = cur == null || !cur.Targetable;
+            if (!lost && !Targeting.Due(__instance)) return;
+            var n = PlayerRegistry.NearestTargetable(__instance.transform.position);
+            if (n == null || n == cur) return;
+            if (!lost)
             {
                 float dc = Vector3.Distance(__instance.transform.position, cur.Position);
                 float dn = Vector3.Distance(__instance.transform.position, n.Position);

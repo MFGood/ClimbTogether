@@ -17,7 +17,7 @@ namespace ClimbTogether.Game.Entities
 
         private static IEnumerable<MethodBase> TargetMethods()
         {
-            foreach (var t in new[] { typeof(DEN_Pseudopod), typeof(DEN_SimpleChaseKiller) })
+            foreach (var t in new[] { typeof(DEN_Pseudopod), typeof(DEN_SimpleChaseKiller), typeof(DEN_RatKing) })
             {
                 var m = EntityFamilies.Declared(t, "Update");
                 if (m != null) yield return m;
@@ -44,11 +44,11 @@ namespace ClimbTogether.Game.Entities
             var curT = ai.target;
             var cur = AIPlayer.ForTransform(curT);
             if (cur == null && curT != null) return;
-            bool lost = cur == null || !cur.Alive || cur.TargetObject == null;
+            bool lost = cur == null || !cur.Targetable;
             if (!lost && !Targeting.Due(ai)) return;
             var pos = ai.transform.position;
-            var n = PlayerRegistry.NearestAlive(pos);
-            if (n == null || n == cur || n.TargetObject == null) return;
+            var n = PlayerRegistry.NearestTargetable(pos);
+            if (n == null || n == cur) return;
             if (!lost && Vector3.Distance(pos, n.Position) > Vector3.Distance(pos, cur.Position) * Targeting.SwitchRatio) return;
             ai.SetTarget(n.TargetObject.transform);
             ClearTrack(ai);

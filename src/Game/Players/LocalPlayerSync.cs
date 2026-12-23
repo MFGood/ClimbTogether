@@ -45,7 +45,7 @@ namespace ClimbTogether.Game.Players
             var p = ENT_Player.playerObject;
             if (p == null)
             {
-                e.TargetObject = null; e.Entity = null; e.Alive = false;
+                e.TargetObject = null; e.Entity = null; e.Alive = false; e.InWorld = false;
                 return;
             }
             e.TargetObject = p.gameObject;
@@ -53,6 +53,7 @@ namespace ClimbTogether.Game.Players
             e.Alive = !Spectator.IsOutOfPlay(p);
             e.Position = p.transform.position;
             e.Level = LevelSpace.Locate(e.Position);
+            e.InWorld = !Interact.Areas.IsAway(e);
             if (!p.dead)
             {
                 float h = e.Position.y - LevelSpace.WorldOffset().y;
@@ -204,8 +205,14 @@ namespace ClimbTogether.Game.Players
                 var ge = src.GetComponent<GameEntity>();
                 if (ge != null) { info.sourceEntity = ge; if (!m.HasPosition) info.position = ge.transform.position; }
             }
-            using (Net.Suppress()) p.Damage(info);
+            bool fatal;
+            using (Net.Suppress()) fatal = p.Damage(info);
+            if (!fatal || p.dead || !KilledByCutscene(info.type)) return;
+            CtLog.Info($"[Players] killed remotely ({info.type}) by a hit from peer {ctx.Sender}");
+            p.Kill(info.type, info);
         }
+
+        private static bool KilledByCutscene(string type) => type == "teeth" || type == "phage";
 
         private static float Effect(float v) => Finite.Ok(v) ? Mathf.Clamp(v, 0f, 60f) : 0f;
 
@@ -224,6 +231,7 @@ namespace ClimbTogether.Game.Players
                     case ProxyForceKind.TonguePull: p.TonguePull(v); break;
                     case ProxyForceKind.SetForce: p.SetForce(v); break;
                     case ProxyForceKind.Acceleration: p.AddAcceleration(v); break;
+                    case ProxyForceKind.ClampToAxis: ProxyClamp.Apply(p, v); break;
                 }
             }
         }

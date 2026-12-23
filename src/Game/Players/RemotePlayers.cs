@@ -148,6 +148,7 @@ namespace ClimbTogether.Game.Players
                 if (stale || !rp.Buffer.SampleNow(out var s))
                 {
                     rp.Resolved = false;
+                    entry.InWorld = false;
                     rp.Avatar?.SetVisible(false);
                     SetProxyActive(rp, false);
                     continue;
@@ -165,6 +166,7 @@ namespace ClimbTogether.Game.Players
                 }
 
                 bool show = inGame && rp.Resolved && !dead && Interact.Areas.SameAsLocal(s.Level);
+                entry.InWorld = show && !Interact.Areas.IsAway(entry);
                 if (dead && inGame && rp.Avatar != null && rp.Avatar.Visible) Ragdolls.OnRemoteDying(rp);
                 if (rp.Avatar != null)
                 {

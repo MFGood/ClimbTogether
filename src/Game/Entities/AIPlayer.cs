@@ -73,18 +73,9 @@ namespace ClimbTogether.Game.Entities
             if (ent is AIGameEntity ai && ai.target != null)
             {
                 var tp = ForTransform(ai.target);
-                if (tp != null && tp.Entity != null && tp.Alive)
-                {
-                    if (PlayerRegistry.All.Count < 2 || !Targeting.Due(ai)) return tp;
-                    var near = PlayerRegistry.NearestAlive(comp.transform.position);
-                    if (near == null || near == tp || near.Entity == null) return tp;
-                    Vector3 at = comp.transform.position;
-                    if (Vector3.Distance(at, near.Position) > Vector3.Distance(at, tp.Position) * Targeting.SwitchRatio) return tp;
-                    Targeting.Retargets++;
-                    return near;
-                }
+                if (tp != null && tp.Entity != null && tp.Alive) return tp;
             }
-            var n = PlayerRegistry.NearestAlive(comp.transform.position);
+            var n = PlayerRegistry.NearestTargetable(comp.transform.position);
             return n != null && n.Entity != null ? n : null;
         }
 
