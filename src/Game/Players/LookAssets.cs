@@ -17,6 +17,12 @@ namespace ClimbTogether.Game.Players
         public static T Find<T>(string name) where T : Object
         {
             if (string.IsNullOrEmpty(name)) return null;
+            if (name[0] == CosmeticAssets.Marker)
+            {
+                var owned = CosmeticAssets.Find<T>(name);
+                if (owned == null) LastMissing = typeof(T).Name + ":" + name;
+                return owned;
+            }
             if (!_byType.TryGetValue(typeof(T), out var map)) _byType[typeof(T)] = map = new Dictionary<string, Object>(StringComparer.Ordinal);
             if (map.TryGetValue(name, out var hit) && hit != null) return (T)hit;
             string missKey = typeof(T).Name + ":" + name;

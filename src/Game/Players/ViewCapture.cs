@@ -313,9 +313,10 @@ namespace ClimbTogether.Game.Players
                     if (props.Count >= ViewLookMsg.MaxTextures) break;
                     if (sprite && t.Value == "_MainTex") continue;
                     var tex = mat.GetTexture(t.Key);
-                    if (tex == null || string.IsNullOrEmpty(tex.name)) continue;
+                    string texName = tex != null ? CosmeticAssets.KeyOf(tex) ?? tex.name : null;
+                    if (string.IsNullOrEmpty(texName)) continue;
                     props.Add(t.Value);
-                    textures.Add(tex.name);
+                    textures.Add(texName);
                 }
             look.TextureProps = props.ToArray();
             look.Textures = textures.ToArray();

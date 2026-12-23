@@ -49,7 +49,8 @@ namespace ClimbTogether.Game.Players
             if (s == null) return 0;
             if (_spriteKeys.TryGetValue(s, out uint key)) return key;
             var rect = s.rect;
-            uint h = Mix(Offset, s.name);
+            string owner = CosmeticAssets.KeyOf(s);
+            uint h = owner != null ? Mix(Offset, owner) : Mix(Offset, s.name);
             h = Mix(h, s.texture != null ? s.texture.name : "");
             h = Mix(Mix(h, Mathf.RoundToInt(rect.x)), Mathf.RoundToInt(rect.y));
             key = h == 0 ? 1 : h;

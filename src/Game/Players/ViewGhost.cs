@@ -520,10 +520,10 @@ namespace ClimbTogether.Game.Players
         {
             var sources = SourcesOf(p, s.Source);
             sources.TryGetValue(s.Path, out var source);
-            if (source == null && s.Sprite != 0 && s.Source < ViewRoots.Item)
+            if (source == null && s.Sprite != 0)
             {
                 foreach (var r in sources.Values) if (r is SpriteRenderer) { source = r; break; }
-                if (source == null) foreach (var r in SourcesOf(p, 0).Values) if (r is SpriteRenderer) { source = r; break; }
+                if (source == null && s.Source < ViewRoots.Item) foreach (var r in SourcesOf(p, 0).Values) if (r is SpriteRenderer) { source = r; break; }
             }
             if (source == null)
             {
