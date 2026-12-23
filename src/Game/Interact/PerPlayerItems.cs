@@ -500,9 +500,7 @@ namespace ClimbTogether.Game.Interact
 
         private static GameObject SpawnCopy(Item_Object asset, Item_Object src, Vector3 pos, ushort level, bool stacked)
         {
-            var parent = InteractScope.LevelParent(level);
-            var io = UnityEngine.Object.Instantiate(asset, pos, src.transform.rotation, parent);
-            io.transform.localScale = asset.transform.localScale;
+            var io = InteractScope.SpawnItem(asset, pos, src.transform.rotation, InteractScope.LevelParent(level));
             io.name = asset.name + " (per-player)";
             var srcRb = src.GetComponent<Rigidbody>();
             var rb = io.GetComponent<Rigidbody>();

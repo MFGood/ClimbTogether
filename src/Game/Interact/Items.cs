@@ -356,8 +356,7 @@ namespace ClimbTogether.Game.Interact
             Item_Object io;
             using (Net.Suppress())
             {
-                io = UnityEngine.Object.Instantiate(asset, pos, rot, InteractScope.LevelParent(info.Level));
-                io.transform.localScale = asset.transform.localScale;
+                io = InteractScope.SpawnItem(asset, pos, rot, InteractScope.LevelParent(info.Level));
                 ApplyItemJson(io, prefab, json);
                 KillIfDead(io, prefab);
             }

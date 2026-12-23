@@ -91,6 +91,15 @@ namespace ClimbTogether.Game.Interact
             catch { return null; }
         }
 
+        public static Item_Object SpawnItem(Item_Object asset, Vector3 pos, Quaternion rot, Transform parent)
+        {
+            bool mirrored = parent != null && parent.localToWorldMatrix.determinant < 0f;
+            var io = UnityEngine.Object.Instantiate(asset, pos, rot, mirrored ? null : parent);
+            io.transform.localScale = asset.transform.localScale;
+            if (mirrored) io.transform.SetParent(parent, true);
+            return io;
+        }
+
         public static ushort LevelFor(Transform t)
         {
             ushort l = LevelSpace.LevelOf(t);

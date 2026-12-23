@@ -257,6 +257,19 @@ namespace ClimbTogether.Game.Interact
 
         public static int StaleUnregistered;
 
+        private void OnEnable()
+        {
+            if (!Net.Active || !LocalOrigin || transform.localToWorldMatrix.determinant >= 0f) return;
+            var scale = transform.localScale;
+            transform.localScale = new Vector3(-scale.x, scale.y, scale.z);
+            foreach (var col in GetComponentsInChildren<MeshCollider>())
+            {
+                if (!col.enabled) continue;
+                col.enabled = false;
+                col.enabled = true;
+            }
+        }
+
         protected override void Update()
         {
             if (Items.FixesOn && Net.Active && IsRegistered && !LocallyTaken && InLocalInventory && !HasAuthority)
