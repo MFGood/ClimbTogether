@@ -27,9 +27,18 @@ namespace ClimbTogether.Game.Interact
             return RegisterStatic(go, id);
         }
 
+        private static bool TeleportsPicker(GameObject go)
+        {
+            var io = go.GetComponent<Item_Object>();
+            if (io == null || io.pickupEvent == null) return false;
+            for (int i = 0; i < io.pickupEvent.GetPersistentEventCount(); i++)
+                if (io.pickupEvent.GetPersistentTarget(i) is UT_SeamlessTeleporter) return true;
+            return false;
+        }
+
         public static bool RegisterStatic(GameObject go, NetId id)
         {
-            if (go.GetComponent<AIGameEntity>() != null) return false;
+            if (go.GetComponent<AIGameEntity>() != null || TeleportsPicker(go)) return false;
             if (Replicator.TryGet(id, out var already) && already != null) return false;
             NetObject no;
             if (go.GetComponent<VEH_Crane>() != null) no = go.GetComponent<NetCrane>() ?? go.AddComponent<NetCrane>();
