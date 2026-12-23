@@ -22,6 +22,8 @@ namespace ClimbTogether.Game.Interact
         private CorrectionSmoother _corr;
         private ushort _lastLevel;
         private Vector3 _lastVelLocal;
+        private PropDrag _drag;
+        private float _dragAt;
 
         public override float SendRateHz => 15f;
         public override float RelevanceRadius => 250f;
@@ -75,6 +77,13 @@ namespace ClimbTogether.Game.Interact
                 if (level != LevelSpace.NoLevel && LevelSpace.TryGetLevel(level, out var lt)) v = lt.InverseTransformVector(v);
                 w.WriteHalfVector3(v);
             }
+            var drag = PropSounds.Sample(Prop);
+            w.WriteBool(drag.On);
+            if (drag.On)
+            {
+                w.WriteByte((byte)Mathf.RoundToInt(drag.Volume * 255f));
+                w.WriteByte((byte)Mathf.RoundToInt(drag.Pitch / PropDrag.MaxPitch * 255f));
+            }
         }
 
 
@@ -89,7 +98,11 @@ namespace ClimbTogether.Game.Interact
             Quaternion rot = r.ReadRotation();
             bool moving = r.ReadBool();
             Vector3 vel = moving ? r.ReadHalfVector3() : Vector3.zero;
+            var drag = new PropDrag { On = r.ReadBool() };
+            if (drag.On) { drag.Volume = r.ReadByte() / 255f; drag.Pitch = r.ReadByte() / 255f * PropDrag.MaxPitch; }
             if (r.Overflow || HasAuthority || IgnoreState()) return;
+            _drag = drag;
+            _dragAt = Time.unscaledTime;
             if (AuthorityPending && Time.time - _pendingSince < 1.5f) return;
 
             if (Prop != null) { Prop.dead = dead; Prop.stuck = stuck; }
@@ -129,6 +142,11 @@ namespace ClimbTogether.Game.Interact
             if (!_forced) ForceKinematic();
             else if (Rigid != null && !Rigid.isKinematic) Rigid.isKinematic = true;
             _corr.Decay(Time.deltaTime);
+            if (Prop != null)
+            {
+                var d = Time.unscaledTime - _dragAt > 0.35f ? default : _drag;
+                PropSounds.ApplyDrag(Prop, d, Time.unscaledDeltaTime);
+            }
             if (_buf != null && _buf.SampleNow(out var s) && LevelSpace.TryToWorld(s.Level, s.Local + _corr.Pos, out var world))
             {
                 s.Rot = _corr.Rot * s.Rot;
@@ -191,6 +209,7 @@ namespace ClimbTogether.Game.Interact
             _kinBeforeForce = Rigid.isKinematic;
             Rigid.isKinematic = true;
             _forced = true;
+            if (Prop != null) PropSounds.Driven.Add(Prop);
         }
 
         private void ReleaseKinematic()
@@ -198,6 +217,8 @@ namespace ClimbTogether.Game.Interact
             if (Rigid == null || !_forced) return;
             Rigid.isKinematic = (Prop != null && Prop.stuck) || _kinBeforeForce || Detached;
             _forced = false;
+            if (Prop != null) PropSounds.Driven.Remove(Prop);
+            _drag = default;
         }
 
         public void MarkOwnedNow() { _ownedSince = Time.time; _settle = 0f; }
@@ -209,6 +230,7 @@ namespace ClimbTogether.Game.Interact
             {
                 try { NetSpawner.Despawn(Id); } catch (System.Exception e) { CtLog.Warn("Despawn on destroy: " + e.Message); }
             }
+            if (Prop != null) PropSounds.Driven.Remove(Prop);
             base.OnDestroy();
         }
 
