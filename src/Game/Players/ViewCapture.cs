@@ -28,13 +28,23 @@ namespace ClimbTogether.Game.Players
         private static float _nextSend;
         private static int _cursor, _tick;
         private static bool _warned, _slotsChanged;
+        private const float StatsInterval = 5f;
+        private static float _nextStats;
+        private static int _framesOut, _bagFramesOut, _partsOut;
+        private static string _idle = "";
 
         public static void OnWatch(ViewWatchMsg m, MessageContext ctx)
         {
             if (ctx.IsLocal) return;
-            if (!m.On) { _watchers.Remove(ctx.Sender); return; }
+            if (!m.On)
+            {
+                if (_watchers.Remove(ctx.Sender)) CtLog.Info($"[Players] view capture: peer {ctx.Sender} stopped watching");
+                return;
+            }
             if (!_watchers.ContainsKey(ctx.Sender))
             {
+                CtLog.Info($"[Players] view capture: peer {ctx.Sender} started watching ({_watchers.Count + 1} watcher(s))");
+                _nextStats = Time.unscaledTime + StatsInterval;
                 _texts.Clear();
                 _slotsChanged = true;
                 ViewHudCapture.Restart();
@@ -85,9 +95,26 @@ namespace ClimbTogether.Game.Players
             float now = Time.unscaledTime;
             _expired.Clear();
             foreach (var w in _watchers) if (now > w.Value) _expired.Add(w.Key);
-            foreach (byte peer in _expired) _watchers.Remove(peer);
+            foreach (byte peer in _expired)
+            {
+                _watchers.Remove(peer);
+                CtLog.Info($"[Players] view capture: peer {peer} stopped watching (no request for {WatchSeconds:0} s)");
+            }
             var p = ENT_Player.playerObject;
-            if (_watchers.Count == 0 || !Net.Active || p == null || p.cam == null || Spectator.IsOutOfPlay(p)) return;
+            if (_watchers.Count > 0 && now >= _nextStats)
+            {
+                _nextStats = now + StatsInterval;
+                CtLog.Info($"[Players] view capture stats: {_watchers.Count} watcher(s), frames out {_framesOut} (bag {_bagFramesOut}), parts per frame {(_framesOut > 0 ? _partsOut / (float)_framesOut : 0f):0.0}{(_idle.Length > 0 ? ", not sending: " + _idle : "")}");
+                _framesOut = _bagFramesOut = _partsOut = 0;
+            }
+            string idle = _watchers.Count == 0 ? "" : !Net.Active ? "offline" : p == null ? "no local player" : p.cam == null ? "no camera" : Spectator.IsOutOfPlay(p) ? "local player out of play" : "";
+            if (idle != _idle)
+            {
+                if (idle.Length > 0) CtLog.Info($"[Players] view capture: not sending ({idle})");
+                else if (_idle.Length > 0) CtLog.Info("[Players] view capture: sending again");
+                _idle = idle;
+            }
+            if (_watchers.Count == 0 || idle.Length > 0) return;
             Guard(() => ViewEffectCapture.Sample(p));
             if (now < _nextSend) return;
             _nextSend = Mathf.Max(_nextSend + LocalPlayerSync.SendInterval, now - LocalPlayerSync.SendInterval);
@@ -119,6 +146,8 @@ namespace ClimbTogether.Game.Players
             for (int i = 0; i < msg.PropCount; i++) _props[i] = _allProps[(_cursor + i) % _allProps.Count];
             _cursor = _allProps.Count > 0 ? (_cursor + msg.PropCount) % _allProps.Count : 0;
             Send(in msg, Delivery.Unreliable);
+            _framesOut++;
+            _partsOut += _hands.Count;
 
             if ((_tick & 1) != 0) return;
             for (int page = 0; page < frame.BagPages; page++)
@@ -127,6 +156,7 @@ namespace ClimbTogether.Game.Players
                 frame.Page = (byte)(page + 1);
                 frame.Parts = _bag.GetRange(from, Mathf.Min(ViewFrame.MaxParts, _bag.Count - from)).ToArray();
                 Send(new ViewFrameMsg { Frame = frame }, Delivery.Unreliable);
+                _bagFramesOut++;
             }
         }
 

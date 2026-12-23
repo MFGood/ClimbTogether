@@ -24,6 +24,7 @@ namespace ClimbTogether.Game.Players
         private static float _eyeOffset;
         private static Quaternion _eyeRot = Quaternion.identity;
         private static readonly List<Collider> _disabledColliders = new List<Collider>();
+        private static string _insideWhy = "";
 
         public static bool FirstPerson { get; private set; }
 
@@ -67,6 +68,7 @@ namespace ClimbTogether.Game.Players
             if (!Active) return;
             Active = false;
             Target = null;
+            _insideWhy = "";
             SetInside(null);
             ViewGhost.SetSource(Networking.NetConst.InvalidPeer);
             Killcam.End();
@@ -81,6 +83,13 @@ namespace ClimbTogether.Game.Players
         public static void Reset() { Killcam.End(); Killcam.ForgetLastHit(); SetInside(null); ViewGhost.SetSource(Networking.NetConst.InvalidPeer); Active = false; Target = null; _camT = null; _player = null; _disabledColliders.Clear(); }
 
         public static string TargetName => Target?.Name;
+
+        private static void LogInside(string why)
+        {
+            if (why == _insideWhy) return;
+            _insideWhy = why;
+            CtLog.Info(why.Length == 0 ? $"[Players] spectating {Target?.Name} in first person" : $"[Players] spectator not in first person: {why}");
+        }
 
         private static void SetInside(RemoteAvatar avatar)
         {
@@ -127,6 +136,9 @@ namespace ClimbTogether.Game.Players
             }
 
             bool inside = FirstPerson && !Killcam.Active && Target != null && Target.Resolved && Target.Avatar != null && Target.Avatar.Visible;
+            if (FirstPerson) LogInside(inside ? "" : Killcam.Active ? "killcam running" : Target == null ? "no target"
+                : !Target.Resolved ? $"{Target.Name}'s position is not resolved here" : Target.Avatar == null ? $"{Target.Name} has no avatar" : $"{Target.Name}'s avatar is hidden");
+            else LogInside("third person");
             SetInside(inside ? Target.Avatar : null);
             ViewGhost.SetSource(inside ? Target.Peer : Networking.NetConst.InvalidPeer);
 
@@ -177,7 +189,7 @@ namespace ClimbTogether.Game.Players
             }
 
             float mouseX = 0f;
-            try { mouseX = Input.GetAxisRaw("Mouse X"); } catch { }
+            if (!World.WorldPause.MenuOpen) try { mouseX = Input.GetAxisRaw("Mouse X"); } catch { }
             if (Mathf.Abs(mouseX) > 0.001f) _orbitYaw += mouseX * 3f;
             else _orbitYaw = Mathf.LerpAngle(_orbitYaw, targetYaw, 1f - Mathf.Exp(-dt * 1.5f));
 

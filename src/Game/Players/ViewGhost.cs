@@ -35,8 +35,15 @@ namespace ClimbTogether.Game.Players
 
         private static byte _peer = NetConst.InvalidPeer;
         private static float _nextWatch, _nextHide;
-        private static bool _showing, _overlayWas, _bagWas, _bagActiveWas, _bagShown;
+        private static bool _showing, _overlayWas, _bagWas, _bagActiveWas, _bagShown, _invWas, _invActiveWas;
         private static float _fov, _overlayFov, _bagFov;
+        private static bool _logParts;
+        private const float StatsInterval = 5f;
+        private static string _why = "";
+        private static float _nextStats, _whyMuteUntil;
+        private static int _flips, _mutedFlips;
+        private static int _framesIn, _bagFramesIn, _applied, _placed, _unbuilt;
+        private static readonly HashSet<int> _failed = new HashSet<int>();
         private static ENT_Player _player;
         private static readonly Transform[] _roots = new Transform[3];
 
@@ -55,10 +62,16 @@ namespace ClimbTogether.Game.Players
             if (peer != _peer)
             {
                 if (_peer != NetConst.InvalidPeer && Net.GetPeer(_peer) != null) Net.Send(new ViewWatchMsg { On = false }, Target.ToPeer(_peer));
+                if (_peer != NetConst.InvalidPeer) LogStats("stopped watching");
                 Hide();
                 Clear();
                 _peer = peer;
                 _nextWatch = 0f;
+                _why = "";
+                _framesIn = _bagFramesIn = _applied = _placed = _unbuilt = 0;
+                _failed.Clear();
+                _nextStats = Time.unscaledTime + StatsInterval;
+                if (_peer != NetConst.InvalidPeer) CtLog.Info($"[Players] first person view: watching peer {_peer}");
             }
             if (_peer == NetConst.InvalidPeer || Time.unscaledTime < _nextWatch) return;
             _nextWatch = Time.unscaledTime + WatchInterval;
@@ -95,6 +108,7 @@ namespace ClimbTogether.Game.Players
         {
             if (ctx.IsLocal || ctx.Sender != _peer) return;
             int page = m.Frame.Page;
+            if (page == 0) _framesIn++; else _bagFramesIn++;
             if (ctx.SentTime - _pageTimes[page] > 0.5) _pages[page].Clear();
             if (ctx.SentTime > _pageTimes[page]) _pageTimes[page] = ctx.SentTime;
             _pages[page].Push(ctx.SentTime, in m.Frame);
@@ -125,9 +139,24 @@ namespace ClimbTogether.Game.Players
 
         public static bool Apply(ENT_Player p, Transform cam, RemotePlayer target)
         {
-            if (p == null || p.cam == null || cam == null || target == null || target.Peer != _peer
-                || Net.Time - _pageTimes[0] > StaleSeconds || !_pages[0].SampleNow(out var frame)
-                || !LevelSpace.TryToWorld(frame.Level, frame.Pos, out var eye)) { Hide(); return false; }
+            if (Time.unscaledTime >= _nextStats) { _nextStats = Time.unscaledTime + StatsInterval; LogStats("stats"); }
+            string why = null;
+            ViewFrame frame = default;
+            Vector3 eye = default;
+            if (p == null || p.cam == null || cam == null) why = "no local camera";
+            else if (target == null || target.Peer != _peer) why = $"target {(target == null ? "none" : target.Peer.ToString())} is not the watched peer {_peer}";
+            else if (_pageTimes[0] <= 0) why = "no frames received yet";
+            else if (Net.Time - _pageTimes[0] > StaleSeconds) why = $"frames stale ({Net.Time - _pageTimes[0]:0.00} s since the last, clock offset suspect if they keep arriving)";
+            else if (!_pages[0].SampleNow(out frame)) why = "no frame to sample";
+            else if (!LevelSpace.TryToWorld(frame.Level, frame.Pos, out eye)) why = $"level {frame.Level} of the frame is not loaded here";
+            if (why != null)
+            {
+                Why(why);
+                Hide();
+                return false;
+            }
+            Why("");
+            _applied++;
 
             if (!_showing) Show(p);
             cam.SetPositionAndRotation(eye, frame.Rot);
@@ -151,6 +180,7 @@ namespace ClimbTogether.Game.Players
                     foreach (var part in bag.Parts) Place(p, in part);
             foreach (var part in _parts.Values)
                 if (part.Root != null && part.Root.activeSelf != part.Used) part.Root.SetActive(part.Used);
+            if (_logParts) LogParts(frame);
             ViewEffectGhost.Apply(p);
             ViewHudGhost.Apply(p);
             return true;
@@ -162,15 +192,72 @@ namespace ClimbTogether.Game.Players
             _player = p;
             _fov = p.cam.fieldOfView;
             if (p.overlayCam != null) { _overlayWas = p.overlayCam.enabled; _overlayFov = p.overlayCam.fieldOfView; }
+            var inv = p.inventoryCam;
+            if (inv != null)
+            {
+                _invWas = inv.enabled; _invActiveWas = inv.gameObject.activeSelf;
+                inv.enabled = true;
+                inv.gameObject.SetActive(true);
+            }
             _nextHide = 0f;
             ViewEffectGhost.SetVisible(true);
             CtLog.Info($"[Players] first person view of peer {_peer}: hand sources {SourcesOf(p, 0).Count}/{SourcesOf(p, 1).Count}, bag sources {SourcesOf(p, ViewRoots.Bag).Count}");
+            CtLog.Info("[Players] first person view cameras: " + Cameras(p));
+            _logParts = true;
+        }
+
+        private static void Why(string why)
+        {
+            if (why == _why) return;
+            _why = why;
+            _flips++;
+            if (Time.unscaledTime < _whyMuteUntil) { _mutedFlips++; return; }
+            _whyMuteUntil = Time.unscaledTime + 0.5f;
+            if (why.Length > 0) CtLog.Info($"[Players] first person view of peer {_peer} not shown: {why}");
+            else CtLog.Info($"[Players] first person view of peer {_peer} applied");
+        }
+
+        private static void Failed(in ViewPart s, string why)
+        {
+            if (_failed.Count > 64 || !_failed.Add(s.Key)) return;
+            CtLog.Info($"[Players] first person view: part {s.Source}:{s.Path} not built: {why}");
+        }
+
+        private static void LogStats(string what)
+        {
+            if (_peer == NetConst.InvalidPeer) return;
+            CtLog.Info($"[Players] first person view of peer {_peer} {what}: frames in {_framesIn} (bag {_bagFramesIn}), applied {_applied}, parts placed {_placed} / unbuilt {_unbuilt}, live parts {_parts.Count}, showing {_showing}, shown/hidden changes {_flips} ({_mutedFlips} not logged){(_why.Length > 0 ? ", last problem: " + _why : "")}");
+            _framesIn = _bagFramesIn = _applied = _placed = _unbuilt = _flips = _mutedFlips = 0;
+        }
+
+        private static void LogParts(in ViewFrame frame)
+        {
+            if (frame.Parts == null || frame.Parts.Length == 0) return;
+            _logParts = false;
+            int layers = 0, built = 0, cams = 0;
+            foreach (var s in frame.Parts)
+            {
+                layers |= 1 << s.Layer;
+                cams |= 1 << s.Cam;
+                if (_parts.TryGetValue(s.Key, out var part) && part.Root != null) built++;
+            }
+            CtLog.Info($"[Players] first person view parts: {built}/{frame.Parts.Length} built, layers {layers:X8}, cams {cams:X}, bag pages {frame.BagPages}");
+        }
+
+        private static string Cameras(ENT_Player p)
+        {
+            string One(string name, Camera c) => c == null ? name + "=none"
+                : $"{name}='{c.name}' on={c.enabled}/{c.gameObject.activeInHierarchy} mask={c.cullingMask:X8} depth={c.depth}";
+            var bag = ViewRoots.BagCamera;
+            string same = bag != null && bag == p.inventoryCam ? " (bag is inventory)" : "";
+            return $"{One("main", p.cam)} {One("overlay", p.overlayCam)} {One("inventory", p.inventoryCam)} {One("bag", bag)}{same}";
         }
 
         private static void ShowBag(bool on, float fov)
         {
             var cam = ViewRoots.BagCamera;
             if (cam == null || cam == _player.overlayCam || cam == _player.cam) return;
+            if (cam == _player.inventoryCam) { if (on) cam.fieldOfView = Mathf.Clamp(fov, 10f, 170f); return; }
             if (on != _bagShown)
             {
                 _bagShown = on;
@@ -200,6 +287,8 @@ namespace ClimbTogether.Game.Players
             {
                 if (_player.cam != null) _player.cam.fieldOfView = _fov;
                 if (_player.overlayCam != null) { _player.overlayCam.enabled = _overlayWas; _player.overlayCam.fieldOfView = _overlayFov; }
+                var inv = _player.inventoryCam;
+                if (inv != null) { inv.enabled = _invWas; inv.gameObject.SetActive(_invActiveWas); }
             }
             if (_player != null) ShowBag(false, 0f);
             _bagShown = false;
@@ -321,9 +410,10 @@ namespace ClimbTogether.Game.Players
             if (!_parts.TryGetValue(s.Key, out var part) || part.Root == null)
             {
                 part = Create(p, in s);
-                if (part == null) return;
+                if (part == null) { _unbuilt++; return; }
                 _parts[s.Key] = part;
             }
+            _placed++;
             if (part.Sprite != null)
             {
                 if (part.SpriteKey != s.Sprite)
@@ -356,7 +446,11 @@ namespace ClimbTogether.Game.Players
                 foreach (var r in sources.Values) if (r is SpriteRenderer) { source = r; break; }
                 if (source == null) foreach (var r in SourcesOf(p, 0).Values) if (r is SpriteRenderer) { source = r; break; }
             }
-            if (source == null) return null;
+            if (source == null)
+            {
+                Failed(in s, $"no local renderer at path {s.Path} of source {s.Source} ({sources.Count} known{(s.Sprite != 0 ? ", sprite" : "")}{(SourceRoot(p, s.Source) == null ? ", source root missing" : "")})");
+                return null;
+            }
             var go = new GameObject("CT_View_" + source.name);
             go.transform.SetParent(RootFor(p, s.Cam), false);
             var part = new Part { Root = go };
@@ -388,7 +482,7 @@ namespace ClimbTogether.Game.Players
                 Mesh mesh = null;
                 if (source is SkinnedMeshRenderer skinned) mesh = skinned.sharedMesh;
                 else if (source.TryGetComponent<MeshFilter>(out var filter)) mesh = filter.sharedMesh;
-                if (mesh == null) { Object.Destroy(go); return null; }
+                if (mesh == null) { Failed(in s, $"renderer '{source.name}' ({source.GetType().Name}) has no mesh"); Object.Destroy(go); return null; }
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 part.Renderer = go.AddComponent<MeshRenderer>();
                 part.Renderer.sortingOrder = source.sortingOrder;
