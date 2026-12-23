@@ -70,6 +70,7 @@ namespace ClimbTogether.Game.Players
                 _why = "";
                 _framesIn = _bagFramesIn = _applied = _placed = _unbuilt = 0;
                 _failed.Clear();
+                _built = 0;
                 _nextStats = Time.unscaledTime + StatsInterval;
                 if (_peer != NetConst.InvalidPeer) CtLog.Info($"[Players] first person view: watching peer {_peer}");
             }
@@ -206,6 +207,21 @@ namespace ClimbTogether.Game.Players
             _logParts = true;
         }
 
+        private static int _built;
+
+        private static void LogBuilt(in ViewPart s, Renderer source, Mesh mesh)
+        {
+            _built++;
+            var mats = new System.Text.StringBuilder();
+            foreach (var m in source.sharedMaterials)
+            {
+                if (mats.Length > 0) mats.Append(", ");
+                mats.Append(m == null ? "null" : $"'{m.name}' ({(m.shader != null ? m.shader.name : "no shader")}, tex {(m.mainTexture != null ? m.mainTexture.name : "none")})");
+            }
+            string prefab = s.Source < _prefabs.Length && !string.IsNullOrEmpty(_prefabs[s.Source]) ? $" of '{_prefabs[s.Source]}'" : "";
+            CtLog.Info($"[Players] first person view: built part {s.Source}:{s.Path}{prefab} from '{source.name}' ({source.GetType().Name}) layer {s.Layer} cam {s.Cam}, mesh '{(mesh != null ? mesh.name : "-")}', materials {mats}");
+        }
+
         private static void Why(string why)
         {
             if (why == _why) return;
@@ -310,10 +326,11 @@ namespace ClimbTogether.Game.Players
                 var bag = ViewRoots.Live(p, source);
                 if (bag != null) foreach (var r in bag.GetComponentsInChildren<Renderer>(true)) HideOwn(r);
             }
-            if (p.overlayCam == null) return;
-            int overlayOnly = p.overlayCam.cullingMask & ~p.cam.cullingMask;
+            int firstPerson = (p.overlayCam != null ? p.overlayCam.cullingMask : 0) | (p.inventoryCam != null ? p.inventoryCam.cullingMask : 0);
+            firstPerson &= ~p.cam.cullingMask;
+            if (firstPerson == 0) return;
             foreach (var r in p.GetComponentsInChildren<Renderer>(true))
-                if ((overlayOnly & 1 << r.gameObject.layer) != 0) HideOwn(r);
+                if ((firstPerson & 1 << r.gameObject.layer) != 0) HideOwn(r);
         }
 
         private static void HideOwn(Renderer r)
@@ -448,7 +465,8 @@ namespace ClimbTogether.Game.Players
             }
             if (source == null)
             {
-                Failed(in s, $"no local renderer at path {s.Path} of source {s.Source} ({sources.Count} known{(s.Sprite != 0 ? ", sprite" : "")}{(SourceRoot(p, s.Source) == null ? ", source root missing" : "")})");
+                string prefab = s.Source < _prefabs.Length && !string.IsNullOrEmpty(_prefabs[s.Source]) ? $", prefab '{_prefabs[s.Source]}'" : "";
+                Failed(in s, $"no local renderer at path {s.Path} of source {s.Source} ({sources.Count} known{(s.Sprite != 0 ? ", sprite" : "")}{(SourceRoot(p, s.Source) == null ? ", source root missing" : "")}{prefab})");
                 return null;
             }
             var go = new GameObject("CT_View_" + source.name);
@@ -491,6 +509,7 @@ namespace ClimbTogether.Game.Players
             part.Renderer.sortingLayerID = source.sortingLayerID;
             part.Renderer.shadowCastingMode = source.shadowCastingMode;
             part.Renderer.receiveShadows = source.receiveShadows;
+            if (s.Source >= ViewRoots.Item && _built < 60) LogBuilt(in s, source, go.GetComponent<MeshFilter>()?.sharedMesh);
             return part;
         }
 
