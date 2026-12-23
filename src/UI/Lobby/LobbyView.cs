@@ -17,6 +17,8 @@ namespace ClimbTogether.UI.Lobby
         private static string _playOrig, _settingsOrig;
         private static readonly List<CanvasGroup> _lockers = new List<CanvasGroup>();
         private static float _next;
+        private const int NamesPerLine = 3;
+        private const float BaseHeight = 56f, NameLineHeight = 20f;
 
         internal static void Update()
         {
@@ -38,7 +40,7 @@ namespace ClimbTogether.UI.Lobby
                         && (st.Screen == LobbyScreen.Setup || st.Screen == LobbyScreen.Starting);
             if (!show) { Restore(); return; }
 
-            EnsureLabel(picker.playButton.transform.parent as RectTransform, picker.playButton);
+            EnsureLabel(picker.playButton.transform.parent as RectTransform, picker.playButton, LabelHeight(st.Members.Count));
             TagHostOnly(picker);
             if (_label != null) _label.text = StatusText(st);
 
@@ -115,11 +117,13 @@ namespace ClimbTogether.UI.Lobby
                 else if (ready >= clients) sb.Append("  <color=#7CFF6B>ALL READY</color>");
             }
             sb.Append("</size>\n<size=17>");
-            bool first = true;
-            foreach (var m in st.Members)
+            bool columns = st.Members.Count > NamesPerLine;
+            for (int i = 0; i < st.Members.Count; i++)
             {
-                if (!first) sb.Append("   ");
-                first = false;
+                var m = st.Members[i];
+                int column = i % NamesPerLine;
+                if (i > 0 && column == 0) sb.Append('\n');
+                else if (column > 0) sb.Append(columns ? $"<pos={column * 100 / NamesPerLine}%>" : "   ");
                 string name = PeerName(m.Peer);
                 if (m.Peer == NetConst.HostPeer) sb.Append($"<color=#FFFFFF>{name} (HOST)</color>");
                 else if (m.Ready) sb.Append($"<color=#7CFF6B>{name}: READY</color>");
@@ -130,6 +134,9 @@ namespace ClimbTogether.UI.Lobby
             return sb.ToString();
         }
 
+        private static float LabelHeight(int members) =>
+            BaseHeight + NameLineHeight * Mathf.Max(0, (members - 1) / NamesPerLine);
+
         private static string PeerName(byte peer)
         {
             var p = Net.GetPeer(peer);
@@ -137,7 +144,7 @@ namespace ClimbTogether.UI.Lobby
             return n.Length > 0 ? n : "PLAYER " + peer;
         }
 
-        private static void EnsureLabel(RectTransform row, Button template)
+        private static void EnsureLabel(RectTransform row, Button template, float height)
         {
             if (row == null) return;
             if (_label == null || _label.transform.parent != row)
@@ -165,16 +172,15 @@ namespace ClimbTogether.UI.Lobby
                     _label.color = Color.white;
                     var le = go.AddComponent<LayoutElement>();
                     le.flexibleWidth = 1f;
-                    le.minHeight = 56f;
                     CtLog.Info($"[Lobby] status label added to '{row.name}' (font {(_label.font != null ? _label.font.name : "default")})");
                 }
             }
             if (!_label.gameObject.activeSelf) _label.gameObject.SetActive(true);
             _label.transform.SetAsLastSibling();
-            FitWidth(row);
+            Fit(row, height);
         }
 
-        private static void FitWidth(RectTransform row)
+        private static void Fit(RectTransform row, float height)
         {
             var lg = row.GetComponent<HorizontalLayoutGroup>();
             float used = 0f, spacing = lg != null ? lg.spacing : 20f;
@@ -187,9 +193,9 @@ namespace ClimbTogether.UI.Lobby
             float pad = lg != null ? lg.padding.left + lg.padding.right : 0f;
             float w = Mathf.Max(120f, row.rect.width - used - spacing * n - pad - 8f);
             var lrt = (RectTransform)_label.transform;
-            if (Mathf.Abs(lrt.sizeDelta.x - w) > 1f || Mathf.Abs(lrt.sizeDelta.y - 56f) > 1f) lrt.sizeDelta = new Vector2(w, 56f);
+            if (Mathf.Abs(lrt.sizeDelta.x - w) > 1f || Mathf.Abs(lrt.sizeDelta.y - height) > 1f) lrt.sizeDelta = new Vector2(w, height);
             var le = _label.GetComponent<LayoutElement>();
-            if (le != null) le.preferredWidth = w;
+            if (le != null) { le.preferredWidth = w; le.minHeight = height; }
             _label.margin = new Vector4(12f, 0f, 0f, 0f);
         }
 

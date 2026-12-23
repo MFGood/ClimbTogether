@@ -160,7 +160,7 @@ namespace ClimbTogether.Game.Players
         public static void WriteJoin(BitWriter w)
         {
             int n = Mathf.Min(1 + RemotePlayers.All.Count, NetConst.MaxPlayers);
-            w.WriteBits((uint)n, 3);
+            w.WriteBits((uint)n, 4);
             w.WriteByte(Net.LocalPeer);
             for (int i = 0; i < Slots; i++) Local[i].Write(w);
             int written = 1;
@@ -176,7 +176,7 @@ namespace ClimbTogether.Game.Players
         public static void ReadJoin(BitReader r)
         {
             if (r.Overflow) return;
-            int n = (int)r.ReadBits(3);
+            int n = (int)r.ReadBits(4);
             if (n > NetConst.MaxPlayers) { r.MarkOverflow(); return; }
             for (int k = 0; k < n && !r.Overflow; k++)
             {

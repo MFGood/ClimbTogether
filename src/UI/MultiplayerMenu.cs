@@ -261,12 +261,12 @@ namespace ClimbTogether.UI
             GameUi.Size(r.Ping, 62f, 36f);
             r.Status = GameUi.Text(r.Root, "", 17f, GameUi.Dim);
             GameUi.Size(r.Status, 58f, 36f);
-            r.Kick = GameUi.Button(r.Root, false, "Kick", 74f, 32f, () => { if (Net.IsHost) Net.Kick(r.Peer, "Kicked by host"); });
-            r.Respawn = GameUi.Button(r.Root, false, "Revive", 74f, 32f,
+            r.Kick = GameUi.Button(r.Root, false, "Kick", 62f, 32f, () => { if (Net.IsHost) Net.Kick(r.Peer, "Kicked by host"); });
+            r.Respawn = GameUi.Button(r.Root, false, "Revive", 62f, 32f,
                 () => Toasts.Show(Game.Players.AdminMoves.HostMove(Game.Players.AdminMoves.KRespawn, new[] { r.Peer }, Game.Players.AdminMoves.DefaultAnchor())));
-            r.Bring = GameUi.Button(r.Root, false, "Bring", 74f, 32f,
+            r.Bring = GameUi.Button(r.Root, false, "Bring", 62f, 32f,
                 () => Toasts.Show(Game.Players.AdminMoves.HostMove(Game.Players.AdminMoves.KTeleport, new[] { r.Peer }, Net.LocalPeer)));
-            r.GoTo = GameUi.Button(r.Root, false, "Go To", 74f, 32f,
+            r.GoTo = GameUi.Button(r.Root, false, "Go To", 62f, 32f,
                 () => Toasts.Show(Game.Players.AdminMoves.HostMove(Game.Players.AdminMoves.KTeleport, new[] { Net.LocalPeer }, r.Peer)));
             return r;
         }

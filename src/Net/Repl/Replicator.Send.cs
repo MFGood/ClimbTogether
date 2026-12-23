@@ -185,7 +185,7 @@ namespace ClimbTogether.Networking
         private static void Pack(PeerChannel ch, double now)
         {
             _picked.Clear();
-            ch.Scheduler.Select(_picked);
+            ReplStats.StatesDeferred.Add(ch.Scheduler.Select(_picked));
             if (_picked.Count == 0) return;
 
             bool open = false;
