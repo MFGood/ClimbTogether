@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using ClimbTogether.Networking;
+using TMPro;
 using UnityEngine;
 
 namespace ClimbTogether.Game.Players
@@ -9,25 +10,35 @@ namespace ClimbTogether.Game.Players
     internal static class ViewCapture
     {
         public const float WatchSeconds = 3f;
-        private const int FrameBytes = 1050, HeaderBytes = 32, PartBytes = 36, PropBytes = 11;
+        private const int FrameBytes = 1050, HeaderBytes = 36, PartBytes = 36, PropBytes = 11;
+        private const int MaxBagParts = ViewFrame.MaxParts * (ViewFrame.MaxPages - 1);
 
         private static readonly Dictionary<byte, float> _watchers = new Dictionary<byte, float>();
         private static readonly List<byte> _expired = new List<byte>();
         private static readonly List<Renderer> _renderers = new List<Renderer>();
-        private static readonly List<ViewPart> _parts = new List<ViewPart>();
+        private static readonly List<ViewPart> _hands = new List<ViewPart>(), _bag = new List<ViewPart>();
         private static readonly List<ViewProp> _allProps = new List<ViewProp>();
         private static readonly ViewProp[] _props = new ViewProp[ViewFrame.MaxProps];
         private static readonly Dictionary<Renderer, ushort> _paths = new Dictionary<Renderer, ushort>();
+        private static readonly Dictionary<int, ViewTextMsg> _texts = new Dictionary<int, ViewTextMsg>();
+        private static readonly Item[] _slots = new Item[ViewRoots.MaxBagItems];
+        private static readonly string[] _slotPrefabs = new string[ViewRoots.MaxBagItems];
         private static MaterialPropertyBlock _block;
         private static Coroutine _loop;
         private static float _nextSend;
-        private static int _cursor;
-        private static bool _warned;
+        private static int _cursor, _tick;
+        private static bool _warned, _slotsChanged;
 
         public static void OnWatch(ViewWatchMsg m, MessageContext ctx)
         {
             if (ctx.IsLocal) return;
             if (!m.On) { _watchers.Remove(ctx.Sender); return; }
+            if (!_watchers.ContainsKey(ctx.Sender))
+            {
+                _texts.Clear();
+                _slotsChanged = true;
+                ViewHudCapture.Restart();
+            }
             _watchers[ctx.Sender] = Time.unscaledTime + WatchSeconds;
             if (_loop == null && Plugin.Instance != null) _loop = Plugin.Instance.StartCoroutine(Loop());
         }
@@ -36,6 +47,16 @@ namespace ClimbTogether.Game.Players
         {
             _watchers.Clear();
             _paths.Clear();
+            _texts.Clear();
+            Array.Clear(_slots, 0, _slots.Length);
+            Array.Clear(_slotPrefabs, 0, _slotPrefabs.Length);
+            ViewEffectCapture.Reset();
+            ViewHudCapture.Restart();
+        }
+
+        internal static void Send<T>(in T msg, Delivery delivery) where T : struct, INetMessage
+        {
+            foreach (byte peer in _watchers.Keys) Net.Send(in msg, Target.ToPeer(peer), delivery);
         }
 
         private static IEnumerator Loop()
@@ -44,14 +65,19 @@ namespace ClimbTogether.Game.Players
             while (_watchers.Count > 0)
             {
                 yield return wait;
-                try { Tick(); }
-                catch (Exception e)
-                {
-                    if (!_warned) CtLog.Error("[Players] view capture", e);
-                    _warned = true;
-                }
+                Guard(Tick);
             }
             _loop = null;
+        }
+
+        private static void Guard(Action a)
+        {
+            try { a(); }
+            catch (Exception e)
+            {
+                if (!_warned) CtLog.Error("[Players] view capture", e);
+                _warned = true;
+            }
         }
 
         private static void Tick()
@@ -61,32 +87,53 @@ namespace ClimbTogether.Game.Players
             foreach (var w in _watchers) if (now > w.Value) _expired.Add(w.Key);
             foreach (byte peer in _expired) _watchers.Remove(peer);
             var p = ENT_Player.playerObject;
-            if (_watchers.Count == 0 || !Net.Active || p == null || p.cam == null || Spectator.IsOutOfPlay(p) || now < _nextSend) return;
+            if (_watchers.Count == 0 || !Net.Active || p == null || p.cam == null || Spectator.IsOutOfPlay(p)) return;
+            Guard(() => ViewEffectCapture.Sample(p));
+            if (now < _nextSend) return;
             _nextSend = Mathf.Max(_nextSend + LocalPlayerSync.SendInterval, now - LocalPlayerSync.SendInterval);
+            _tick++;
+            SendView(p);
+            Guard(ViewEffectCapture.Send);
+            if ((_tick & 1) == 0) Guard(() => ViewHudCapture.Tick(p));
+        }
 
-            var msg = new ViewFrameMsg { Frame = Capture(p), Props = _props };
-            int room = (FrameBytes - HeaderBytes - _parts.Count * PartBytes) / PropBytes;
+        private static void SendView(ENT_Player p)
+        {
+            _hands.Clear();
+            _bag.Clear();
+            _allProps.Clear();
+            if (_paths.Count > 512) _paths.Clear();
+            for (int hand = 0; hand < 2; hand++)
+            {
+                Collect(p, hand, _hands, ViewFrame.MaxParts);
+                Collect(p, hand + ViewRoots.Item, _hands, ViewFrame.MaxParts);
+            }
+            if (ViewRoots.BagOpen) CollectBag(p);
+
+            var frame = Head(p);
+            frame.BagPages = (byte)((_bag.Count + ViewFrame.MaxParts - 1) / ViewFrame.MaxParts);
+            frame.Parts = _hands.ToArray();
+            var msg = new ViewFrameMsg { Frame = frame, Props = _props };
+            int room = (FrameBytes - HeaderBytes - _hands.Count * PartBytes) / PropBytes;
             msg.PropCount = Mathf.Clamp(room, 0, Mathf.Min(_allProps.Count, ViewFrame.MaxProps));
             for (int i = 0; i < msg.PropCount; i++) _props[i] = _allProps[(_cursor + i) % _allProps.Count];
             _cursor = _allProps.Count > 0 ? (_cursor + msg.PropCount) % _allProps.Count : 0;
-            foreach (byte peer in _watchers.Keys) Net.Send(in msg, Target.ToPeer(peer), Delivery.Unreliable);
+            Send(in msg, Delivery.Unreliable);
+
+            if ((_tick & 1) != 0) return;
+            for (int page = 0; page < frame.BagPages; page++)
+            {
+                int from = page * ViewFrame.MaxParts;
+                frame.Page = (byte)(page + 1);
+                frame.Parts = _bag.GetRange(from, Mathf.Min(ViewFrame.MaxParts, _bag.Count - from)).ToArray();
+                Send(new ViewFrameMsg { Frame = frame }, Delivery.Unreliable);
+            }
         }
 
-        private static ViewFrame Capture(ENT_Player p)
+        private static ViewFrame Head(ENT_Player p)
         {
-            _parts.Clear();
-            _allProps.Clear();
-            if (_paths.Count > 512) _paths.Clear();
-            for (int i = 0; p.hands != null && i < p.hands.Length && i < 2; i++)
-            {
-                var hand = p.hands[i];
-                if (hand == null) continue;
-                var item = hand.GetHandItem();
-                var itemRoot = item != null ? item.transform : null;
-                Collect(p, i, false, hand.handModel, itemRoot);
-                Collect(p, i, true, itemRoot, null);
-            }
             var cam = p.cam.transform;
+            var bag = ViewRoots.BagCamera;
             ushort level = LevelSpace.Locate(p.transform.position);
             return new ViewFrame
             {
@@ -95,28 +142,70 @@ namespace ClimbTogether.Game.Players
                 Rot = cam.rotation,
                 Fov = p.cam.fieldOfView,
                 OverlayFov = p.overlayCam != null ? p.overlayCam.fieldOfView : p.cam.fieldOfView,
-                Parts = _parts.ToArray(),
+                BagFov = bag != null ? bag.fieldOfView : p.cam.fieldOfView,
             };
         }
 
-        private static void Collect(ENT_Player p, int hand, bool item, Transform root, Transform except)
+        private static void CollectBag(ENT_Player p)
+        {
+            AssignSlots();
+            Collect(p, ViewRoots.Bag, _bag, MaxBagParts);
+            var mesh = ViewRoots.Live(p, ViewRoots.BagMesh);
+            var bag = ViewRoots.Live(p, ViewRoots.Bag);
+            if (mesh != null && (bag == null || !mesh.IsChildOf(bag))) Collect(p, ViewRoots.BagMesh, mesh, null, _bag, MaxBagParts);
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                if (_slots[i] == null) continue;
+                var drop = _slots[i].GetDropObject(false);
+                if (drop != null) Collect(p, ViewRoots.BagItem + i, drop.transform, null, _bag, MaxBagParts);
+            }
+        }
+
+        private static void AssignSlots()
+        {
+            var items = Inventory.instance.bagItems;
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                if (_slots[i] == null || items != null && items.Contains(_slots[i])) continue;
+                _slots[i] = null;
+                _slotPrefabs[i] = "";
+                _slotsChanged = true;
+            }
+            if (items != null)
+                foreach (var item in items)
+                {
+                    if (item == null || item.hasBeenDestroyed || Array.IndexOf(_slots, item) >= 0) continue;
+                    int free = Array.IndexOf(_slots, null);
+                    if (free < 0) break;
+                    _slots[free] = item;
+                    _slotPrefabs[free] = item.prefabName ?? "";
+                    _slotsChanged = true;
+                }
+            if (!_slotsChanged) return;
+            _slotsChanged = false;
+            Send(new ViewItemsMsg { Prefabs = _slotPrefabs }, Delivery.Reliable);
+        }
+
+        private static void Collect(ENT_Player p, int source, List<ViewPart> into, int max) =>
+            Collect(p, source, ViewRoots.Live(p, source), ViewRoots.Except(p, source), into, max);
+
+        private static void Collect(ENT_Player p, int source, Transform root, Transform except, List<ViewPart> into, int max)
         {
             if (root == null) return;
             root.GetComponentsInChildren(false, _renderers);
             foreach (var r in _renderers)
             {
-                if (_parts.Count >= ViewFrame.MaxParts) return;
-                if (r == null || !r.enabled || r.forceRenderingOff || except != null && r.transform.IsChildOf(except)) continue;
+                if (into.Count >= max) return;
+                if (r == null || !r.enabled || r.forceRenderingOff || except != null && except != root && r.transform.IsChildOf(except)) continue;
                 var sr = r as SpriteRenderer;
                 if (sr == null && !(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
                 if (sr != null && (sr.sprite == null || sr.color.a <= 0.002f)) continue;
-                bool overlay = Overlay(p, r.gameObject.layer);
-                var cam = overlay ? p.overlayCam.transform : p.cam.transform;
-                if (!Decompose(cam, r.transform, out var pos, out var rot, out var scale)) continue;
+                byte cam = ViewRoots.CamFor(p, r.gameObject.layer);
+                if (!ViewRoots.Decompose(ViewRoots.Cam(p, cam).transform, r.transform, out var pos, out var rot, out var scale)) continue;
                 if (!_paths.TryGetValue(r, out ushort path)) _paths[r] = path = ViewIdentity.PathOf(r.transform, root);
                 var part = new ViewPart
                 {
-                    Hand = (byte)hand, Item = item, Path = path, Layer = (byte)r.gameObject.layer, Overlay = overlay,
+                    Source = (byte)source, Path = path, Layer = (byte)r.gameObject.layer, Cam = cam,
                     Pos = pos, Rot = rot, Scale = scale,
                 };
                 if (sr != null)
@@ -127,30 +216,20 @@ namespace ClimbTogether.Game.Players
                     part.FlipY = sr.flipY;
                     part.Color = sr.color;
                 }
-                CollectProps(r, (byte)_parts.Count);
-                _parts.Add(part);
+                else if (r.TryGetComponent<TMP_Text>(out var text)) SendText(in part, text);
+                if (into == _hands) CollectProps(r, (byte)into.Count);
+                into.Add(part);
             }
         }
 
-        private static bool Overlay(ENT_Player p, int layer)
+        private static void SendText(in ViewPart part, TMP_Text text)
         {
-            var over = p.overlayCam;
-            return over != null && over.isActiveAndEnabled && (over.cullingMask & 1 << layer) != 0 && (p.cam.cullingMask & 1 << layer) == 0;
-        }
-
-        private static bool Decompose(Transform cam, Transform t, out Vector3 pos, out Quaternion rot, out Vector3 scale)
-        {
-            var world = t.localToWorldMatrix;
-            var inv = Quaternion.Inverse(cam.rotation);
-            pos = inv * (t.position - cam.position);
-            Vector3 x = inv * (Vector3)world.GetColumn(0), y = inv * (Vector3)world.GetColumn(1), z = inv * (Vector3)world.GetColumn(2);
-            scale = new Vector3(x.magnitude, y.magnitude, z.magnitude);
-            rot = Quaternion.identity;
-            if (scale.x < 1e-5f || scale.y < 1e-5f) return false;
-            if (scale.z < 1e-5f) z = Vector3.Cross(x, y);
-            rot = Quaternion.LookRotation(z, y);
-            if (Vector3.Dot(rot * Vector3.right, x) < 0f) scale.x = -scale.x;
-            return true;
+            var area = text.rectTransform.rect.size;
+            var msg = new ViewTextMsg { Source = part.Source, Path = part.Path, FontSize = text.fontSize, Area = area, Color = text.color, Text = text.text ?? "" };
+            if (_texts.TryGetValue(msg.Key, out var old) && old.Text == msg.Text && Mathf.Abs(old.FontSize - msg.FontSize) < 0.01f
+                && (old.Area - area).sqrMagnitude < 1e-4f && (Color)old.Color == (Color)msg.Color) return;
+            _texts[msg.Key] = msg;
+            Send(in msg, Delivery.Reliable);
         }
 
         private static void CollectProps(Renderer r, byte part)

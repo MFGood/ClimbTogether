@@ -23,6 +23,10 @@ namespace ClimbTogether.Game.Players
             Net.On<HandActionMsg>(HandActionSync.OnAction);
             Net.On<ViewWatchMsg>(ViewCapture.OnWatch);
             Net.On<ViewFrameMsg>(ViewGhost.OnFrame);
+            Net.On<ViewItemsMsg>(ViewGhost.OnItems);
+            Net.On<ViewTextMsg>(ViewGhost.OnText);
+            Net.On<ViewEffectsMsg>(ViewEffectGhost.OnEffects);
+            Net.On<ViewHudMsg>(ViewHudGhost.OnHud);
             CharacterChoice.Bind();
             GrappleHooks.Init();
             Diagnostics.Register("Hook", GrappleHooks.Describe);

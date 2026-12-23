@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ClimbTogether.Networking;
+using TMPro;
 using UnityEngine;
 
 namespace ClimbTogether.Game.Players
@@ -14,30 +15,40 @@ namespace ClimbTogether.Game.Players
             public GameObject Root;
             public Renderer Renderer;
             public SpriteRenderer Sprite;
+            public TMP_Text Text;
             public uint SpriteKey;
             public bool Used, Dirty = true;
             public readonly Dictionary<ushort, ViewProp> Props = new Dictionary<ushort, ViewProp>();
         }
 
-        private static readonly SnapshotBuffer<ViewFrame> _buffer = new SnapshotBuffer<ViewFrame>(ViewFrame.Lerp);
+        private static readonly SnapshotBuffer<ViewFrame>[] _pages = NewPages();
+        private static readonly double[] _pageTimes = new double[ViewFrame.MaxPages];
         private static readonly Dictionary<int, Part> _parts = new Dictionary<int, Part>();
-        private static readonly Dictionary<ushort, Renderer>[] _handSources = { new Dictionary<ushort, Renderer>(), new Dictionary<ushort, Renderer>() };
-        private static readonly Dictionary<ushort, Renderer>[] _itemSources = { new Dictionary<ushort, Renderer>(), new Dictionary<ushort, Renderer>() };
-        private static readonly string[] _itemPrefab = { "", "" };
+        private static readonly Dictionary<int, Dictionary<ushort, Renderer>> _sources = new Dictionary<int, Dictionary<ushort, Renderer>>();
+        private static readonly string[] _prefabs = new string[1 << ViewRoots.SourceBits];
+        private static readonly Dictionary<int, ViewTextMsg> _texts = new Dictionary<int, ViewTextMsg>();
+        private static readonly List<int> _stale = new List<int>();
         private static readonly Dictionary<uint, Sprite> _sprites = new Dictionary<uint, Sprite>();
         private static readonly Dictionary<uint, float> _missing = new Dictionary<uint, float>();
         private static readonly List<Renderer> _hidden = new List<Renderer>();
         private static MaterialPropertyBlock _block;
 
         private static byte _peer = NetConst.InvalidPeer;
-        private static double _lastFrame;
         private static float _nextWatch, _nextHide;
-        private static bool _showing, _overlayWas;
-        private static float _fov, _overlayFov;
+        private static bool _showing, _overlayWas, _bagWas, _bagActiveWas, _bagShown;
+        private static float _fov, _overlayFov, _bagFov;
         private static ENT_Player _player;
-        private static Transform _mainRoot, _overlayRoot;
+        private static readonly Transform[] _roots = new Transform[3];
 
         public static bool Showing => _showing;
+        public static byte Source => _peer;
+
+        private static SnapshotBuffer<ViewFrame>[] NewPages()
+        {
+            var pages = new SnapshotBuffer<ViewFrame>[ViewFrame.MaxPages];
+            for (int i = 0; i < pages.Length; i++) pages[i] = new SnapshotBuffer<ViewFrame>(ViewFrame.Lerp);
+            return pages;
+        }
 
         public static void SetSource(byte peer)
         {
@@ -56,15 +67,20 @@ namespace ClimbTogether.Game.Players
 
         private static void Clear()
         {
-            _buffer.Clear();
-            _lastFrame = 0;
+            for (int i = 0; i < _pages.Length; i++) { _pages[i].Clear(); _pageTimes[i] = 0; }
             foreach (var part in _parts.Values) if (part.Root != null) Object.Destroy(part.Root);
             _parts.Clear();
-            for (int i = 0; i < 2; i++) { _handSources[i].Clear(); _itemSources[i].Clear(); _itemPrefab[i] = ""; }
+            _sources.Clear();
+            _texts.Clear();
             _missing.Clear();
-            if (_mainRoot != null) Object.Destroy(_mainRoot.gameObject);
-            if (_overlayRoot != null) Object.Destroy(_overlayRoot.gameObject);
-            _mainRoot = _overlayRoot = null;
+            System.Array.Clear(_prefabs, 0, _prefabs.Length);
+            ViewEffectGhost.Clear();
+            ViewHudGhost.Clear();
+            for (int i = 0; i < _roots.Length; i++)
+            {
+                if (_roots[i] != null) Object.Destroy(_roots[i].gameObject);
+                _roots[i] = null;
+            }
         }
 
         public static void OnSceneChanged()
@@ -78,8 +94,10 @@ namespace ClimbTogether.Game.Players
         public static void OnFrame(ViewFrameMsg m, MessageContext ctx)
         {
             if (ctx.IsLocal || ctx.Sender != _peer) return;
-            _buffer.Push(ctx.SentTime, in m.Frame);
-            if (ctx.SentTime > _lastFrame) _lastFrame = ctx.SentTime;
+            int page = m.Frame.Page;
+            if (ctx.SentTime - _pageTimes[page] > 0.5) _pages[page].Clear();
+            if (ctx.SentTime > _pageTimes[page]) _pageTimes[page] = ctx.SentTime;
+            _pages[page].Push(ctx.SentTime, in m.Frame);
             for (int i = 0; i < m.PropCount; i++)
             {
                 var prop = m.Props[i];
@@ -92,10 +110,23 @@ namespace ClimbTogether.Game.Players
             }
         }
 
+        public static void OnItems(ViewItemsMsg m, MessageContext ctx)
+        {
+            if (ctx.IsLocal || ctx.Sender != _peer) return;
+            for (int i = 0; i < ViewRoots.MaxBagItems; i++) SetPrefab(ViewRoots.BagItem + i, i < m.Prefabs.Length ? m.Prefabs[i] : "");
+        }
+
+        public static void OnText(ViewTextMsg m, MessageContext ctx)
+        {
+            if (ctx.IsLocal || ctx.Sender != _peer || _texts.Count > 500) return;
+            _texts[m.Key] = m;
+            if (_parts.TryGetValue(m.Key, out var part) && part.Text != null) Write(part.Text, in m);
+        }
+
         public static bool Apply(ENT_Player p, Transform cam, RemotePlayer target)
         {
             if (p == null || p.cam == null || cam == null || target == null || target.Peer != _peer
-                || Net.Time - _lastFrame > StaleSeconds || !_buffer.SampleNow(out var frame)
+                || Net.Time - _pageTimes[0] > StaleSeconds || !_pages[0].SampleNow(out var frame)
                 || !LevelSpace.TryToWorld(frame.Level, frame.Pos, out var eye)) { Hide(); return false; }
 
             if (!_showing) Show(p);
@@ -109,14 +140,19 @@ namespace ClimbTogether.Game.Players
             }
             if (Time.unscaledTime >= _nextHide) { _nextHide = Time.unscaledTime + HideInterval; HideOwn(p); }
 
-            _mainRoot = Root(_mainRoot, "CT_View_Main", cam);
-            _overlayRoot = Root(_overlayRoot, "CT_View_Overlay", over != null ? over.transform : cam);
-            for (int i = 0; i < 2; i++) SyncItemSource(i, target.Held[i].Prefab ?? "");
+            ShowBag(frame.BagPages > 0, frame.BagFov);
+            for (byte i = 0; i < _roots.Length; i++) Follow(p, i);
+            for (int i = 0; i < 2; i++) SetPrefab(ViewRoots.Item + i, target.Held[i].Prefab ?? "");
 
             foreach (var part in _parts.Values) part.Used = false;
             foreach (var part in frame.Parts) Place(p, in part);
+            for (int page = 1; page <= frame.BagPages; page++)
+                if (Net.Time - _pageTimes[page] < StaleSeconds && _pages[page].SampleNow(out var bag))
+                    foreach (var part in bag.Parts) Place(p, in part);
             foreach (var part in _parts.Values)
                 if (part.Root != null && part.Root.activeSelf != part.Used) part.Root.SetActive(part.Used);
+            ViewEffectGhost.Apply(p);
+            ViewHudGhost.Apply(p);
             return true;
         }
 
@@ -127,12 +163,31 @@ namespace ClimbTogether.Game.Players
             _fov = p.cam.fieldOfView;
             if (p.overlayCam != null) { _overlayWas = p.overlayCam.enabled; _overlayFov = p.overlayCam.fieldOfView; }
             _nextHide = 0f;
-            for (int i = 0; p.hands != null && i < p.hands.Length && i < 2; i++)
+            ViewEffectGhost.SetVisible(true);
+            CtLog.Info($"[Players] first person view of peer {_peer}: hand sources {SourcesOf(p, 0).Count}/{SourcesOf(p, 1).Count}, bag sources {SourcesOf(p, ViewRoots.Bag).Count}");
+        }
+
+        private static void ShowBag(bool on, float fov)
+        {
+            var cam = ViewRoots.BagCamera;
+            if (cam == null || cam == _player.overlayCam || cam == _player.cam) return;
+            if (on != _bagShown)
             {
-                var hand = p.hands[i];
-                if (hand != null && _handSources[i].Count == 0) AddSources(_handSources[i], hand.handModel);
+                _bagShown = on;
+                if (on)
+                {
+                    _bagWas = cam.enabled; _bagActiveWas = cam.gameObject.activeSelf; _bagFov = cam.fieldOfView;
+                    cam.enabled = true;
+                    cam.gameObject.SetActive(true);
+                }
+                else
+                {
+                    cam.fieldOfView = _bagFov;
+                    cam.enabled = _bagWas;
+                    cam.gameObject.SetActive(_bagActiveWas);
+                }
             }
-            CtLog.Info($"[Players] first person view: hand sources {_handSources[0].Count}/{_handSources[1].Count}");
+            if (on) cam.fieldOfView = Mathf.Clamp(fov, 10f, 170f);
         }
 
         private static void Hide()
@@ -146,7 +201,11 @@ namespace ClimbTogether.Game.Players
                 if (_player.cam != null) _player.cam.fieldOfView = _fov;
                 if (_player.overlayCam != null) { _player.overlayCam.enabled = _overlayWas; _player.overlayCam.fieldOfView = _overlayFov; }
             }
+            if (_player != null) ShowBag(false, 0f);
+            _bagShown = false;
             _player = null;
+            ViewEffectGhost.SetVisible(false);
+            ViewHudGhost.Hide();
             foreach (var part in _parts.Values) if (part.Root != null) part.Root.SetActive(false);
         }
 
@@ -156,6 +215,11 @@ namespace ClimbTogether.Game.Players
             {
                 var model = p.hands[i]?.handModel;
                 if (model != null) foreach (var r in model.GetComponentsInChildren<Renderer>(true)) HideOwn(r);
+            }
+            foreach (byte source in new[] { ViewRoots.Bag, ViewRoots.BagMesh })
+            {
+                var bag = ViewRoots.Live(p, source);
+                if (bag != null) foreach (var r in bag.GetComponentsInChildren<Renderer>(true)) HideOwn(r);
             }
             if (p.overlayCam == null) return;
             int overlayOnly = p.overlayCam.cullingMask & ~p.cam.cullingMask;
@@ -170,49 +234,93 @@ namespace ClimbTogether.Game.Players
             _hidden.Add(r);
         }
 
-        private static Transform Root(Transform root, string name, Transform cam)
+        private static void Follow(ENT_Player p, byte cam)
         {
-            if (root == null) root = new GameObject(name).transform;
-            root.SetPositionAndRotation(cam.position, cam.rotation);
-            return root;
+            var root = RootFor(p, cam);
+            var t = ViewRoots.Cam(p, cam).transform;
+            root.SetPositionAndRotation(t.position, t.rotation);
         }
 
-        private static void AddSources(Dictionary<ushort, Renderer> into, Transform root)
+        internal static Transform RootFor(ENT_Player p, byte cam)
         {
-            into.Clear();
-            if (root == null) return;
-            foreach (var r in root.GetComponentsInChildren<Renderer>(true)) into[ViewIdentity.PathOf(r.transform, root)] = r;
+            if (cam >= _roots.Length) cam = 0;
+            if (_roots[cam] == null) _roots[cam] = new GameObject("CT_View_Root" + cam).transform;
+            return _roots[cam];
         }
 
-        private static void SyncItemSource(int hand, string prefab)
+        private static Transform SourceRoot(ENT_Player p, int source)
         {
-            if (_itemPrefab[hand] == prefab) return;
-            _itemPrefab[hand] = prefab;
-            Transform root = null;
-            if (prefab.Length > 0)
+            bool item = source >= ViewRoots.Item && source < ViewRoots.Bag, stored = source >= ViewRoots.BagItem;
+            if (!item && !stored) return ViewRoots.Live(p, source);
+            string prefab = _prefabs[source];
+            if (string.IsNullOrEmpty(prefab)) return null;
+            try
             {
-                try
-                {
-                    var asset = CL_AssetManager.GetItemObjectPrefab(prefab)?.itemData?.handItemAsset;
-                    if (asset != null) root = asset.transform;
-                }
-                catch (System.Exception e) { CtLog.Debug("[Players] first person item " + prefab + ": " + e.Message); }
+                var asset = CL_AssetManager.GetItemObjectPrefab(prefab);
+                if (asset == null) return null;
+                if (stored) return asset.transform;
+                return asset.itemData != null && asset.itemData.handItemAsset != null ? asset.itemData.handItemAsset.transform : null;
             }
-            AddSources(_itemSources[hand], root);
-            var gone = new List<int>();
-            foreach (var kv in _parts) if ((kv.Key >> 16 & 1) == hand && (kv.Key >> 17 & 1) == 1) gone.Add(kv.Key);
-            foreach (int key in gone)
+            catch (System.Exception e) { CtLog.Debug("[Players] first person item " + prefab + ": " + e.Message); return null; }
+        }
+
+        private static Dictionary<ushort, Renderer> SourcesOf(ENT_Player p, int source)
+        {
+            if (_sources.TryGetValue(source, out var found)) return found;
+            _sources[source] = found = new Dictionary<ushort, Renderer>();
+            var root = SourceRoot(p, source);
+            if (root != null) foreach (var r in root.GetComponentsInChildren<Renderer>(true)) found[ViewIdentity.PathOf(r.transform, root)] = r;
+            return found;
+        }
+
+        internal static ParticleSystem FindEffect(ENT_Player p, int source, ushort path)
+        {
+            if (SourcesOf(p, source).TryGetValue(path, out var r) && r != null && r.TryGetComponent<ParticleSystem>(out var system)) return system;
+            return null;
+        }
+
+        private static void SetPrefab(int source, string prefab)
+        {
+            if ((_prefabs[source] ?? "") == prefab) return;
+            _prefabs[source] = prefab;
+            _sources.Remove(source);
+            _stale.Clear();
+            foreach (int key in _parts.Keys) if (key >> 16 == source) _stale.Add(key);
+            foreach (int key in _stale)
             {
                 if (_parts[key].Root != null) Object.Destroy(_parts[key].Root);
                 _parts.Remove(key);
             }
         }
 
+        internal static void CopyText(TMP_Text from, TMP_Text to)
+        {
+            to.font = from.font;
+            to.fontSharedMaterial = from.fontSharedMaterial;
+            to.fontStyle = from.fontStyle;
+            to.alignment = from.alignment;
+            to.characterSpacing = from.characterSpacing;
+            to.lineSpacing = from.lineSpacing;
+            to.margin = from.margin;
+            to.richText = from.richText;
+            to.textWrappingMode = from.textWrappingMode;
+            to.overflowMode = from.overflowMode;
+            to.enableAutoSizing = false;
+        }
+
+        private static void Write(TMP_Text text, in ViewTextMsg m)
+        {
+            text.rectTransform.sizeDelta = m.Area;
+            text.fontSize = m.FontSize;
+            text.color = m.Color;
+            text.text = m.Text;
+        }
+
         private static void Place(ENT_Player p, in ViewPart s)
         {
             if (!_parts.TryGetValue(s.Key, out var part) || part.Root == null)
             {
-                part = Create(in s);
+                part = Create(p, in s);
                 if (part == null) return;
                 _parts[s.Key] = part;
             }
@@ -230,7 +338,7 @@ namespace ClimbTogether.Game.Players
             }
             part.Used = true;
             var t = part.Root.transform;
-            var parent = s.Overlay && p.overlayCam != null ? _overlayRoot : _mainRoot;
+            var parent = RootFor(p, s.Cam);
             if (t.parent != parent) t.SetParent(parent, false);
             part.Root.layer = s.Layer;
             t.localPosition = s.Pos;
@@ -239,14 +347,18 @@ namespace ClimbTogether.Game.Players
             if (part.Dirty) Paint(part);
         }
 
-        private static Part Create(in ViewPart s)
+        private static Part Create(ENT_Player p, in ViewPart s)
         {
-            (s.Item ? _itemSources : _handSources)[s.Hand].TryGetValue(s.Path, out var source);
+            var sources = SourcesOf(p, s.Source);
+            sources.TryGetValue(s.Path, out var source);
             if (source == null && s.Sprite != 0)
-                foreach (var r in _handSources[s.Hand].Values) if (r is SpriteRenderer) { source = r; break; }
+            {
+                foreach (var r in sources.Values) if (r is SpriteRenderer) { source = r; break; }
+                if (source == null) foreach (var r in SourcesOf(p, 0).Values) if (r is SpriteRenderer) { source = r; break; }
+            }
             if (source == null) return null;
             var go = new GameObject("CT_View_" + source.name);
-            go.transform.SetParent(_mainRoot, false);
+            go.transform.SetParent(RootFor(p, s.Cam), false);
             var part = new Part { Root = go };
             if (s.Sprite != 0)
             {
@@ -259,6 +371,17 @@ namespace ClimbTogether.Game.Players
                     part.Sprite.drawMode = from.drawMode;
                     if (from.drawMode != SpriteDrawMode.Simple) part.Sprite.size = from.size;
                 }
+            }
+            else if (source.TryGetComponent<TMP_Text>(out var written))
+            {
+                part.Text = go.AddComponent<TextMeshPro>();
+                part.Renderer = go.GetComponent<Renderer>();
+                part.Renderer.sortingLayerID = source.sortingLayerID;
+                part.Renderer.sortingOrder = source.sortingOrder;
+                CopyText(written, part.Text);
+                part.Text.rectTransform.pivot = written.rectTransform.pivot;
+                if (_texts.TryGetValue(s.Key, out var text)) Write(part.Text, in text);
+                return part;
             }
             else
             {
@@ -293,8 +416,9 @@ namespace ClimbTogether.Game.Players
             part.Renderer.SetPropertyBlock(_block);
         }
 
-        private static Sprite FindSprite(uint key)
+        internal static Sprite FindSprite(uint key)
         {
+            if (key == 0) return null;
             if (_sprites.TryGetValue(key, out var sprite) && sprite != null) return sprite;
             if (_missing.TryGetValue(key, out float retry) && Time.unscaledTime < retry) return null;
             _sprites.Clear();

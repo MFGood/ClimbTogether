@@ -27,9 +27,11 @@ namespace ClimbTogether.Game.Players
 
         private static ushort Fold(uint h) => (ushort)(h ^ h >> 16);
 
-        public static ushort PathOf(Transform t, Transform root)
+        public static ushort PathOf(Transform t, Transform root) => Fold(PathHash(t, root, null));
+
+        public static uint PathHash(Transform t, Transform root, string salt)
         {
-            uint h = Offset;
+            uint h = salt == null ? Offset : Mix(Offset, salt);
             for (; t != null && t != root; t = t.parent)
             {
                 int same = 0;
@@ -38,7 +40,7 @@ namespace ClimbTogether.Game.Players
                     for (int i = 0; i < t.GetSiblingIndex(); i++) if (parent.GetChild(i).name == t.name) same++;
                 h = Mix(Mix(h, t.name), same);
             }
-            return Fold(h);
+            return h;
         }
 
         public static uint SpriteKey(Sprite s)
