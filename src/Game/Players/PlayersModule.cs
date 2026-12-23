@@ -20,6 +20,8 @@ namespace ClimbTogether.Game.Players
             Net.On<HeldVisualMsg>(HeldItems.OnHeldVisual);
             Net.On<ItemSoundMsg>(ItemSounds.OnItemSound);
             Net.On<CharacterMsg>(CharacterChoice.OnCharacter);
+            Net.On<PlayerSoundMsg>(PlayerSounds.OnSound);
+            Net.On<VoiceCosmeticsMsg>(PlayerSounds.OnVoices);
             Net.On<HandActionMsg>(HandActionSync.OnAction);
             Net.On<ViewWatchMsg>(ViewCapture.OnWatch);
             Net.On<ViewFrameMsg>(ViewGhost.OnFrame);
@@ -30,6 +32,7 @@ namespace ClimbTogether.Game.Players
             CharacterChoice.Bind();
             GrappleHooks.Init();
             Diagnostics.Register("Hook", GrappleHooks.Describe);
+            Diagnostics.Register("Player sounds", PlayerSounds.Describe);
             Interact.Items.RemoteItemUse += (peer, hand, kind, prefab) =>
             {
                 if (kind == Interact.ItemUseKind.Use && RemotePlayers.All.TryGetValue(peer, out var user)) user.Avatar?.UseKick(hand);
@@ -69,6 +72,7 @@ namespace ClimbTogether.Game.Players
             DeathFlow.OnSessionEnded();
             ViewGhost.SetSource(NetConst.InvalidPeer);
             ViewCapture.Reset();
+            PlayerSounds.Reset();
             Ragdolls.Clear();
             RemotePlayers.Clear();
             GrappleHooks.Reset();
