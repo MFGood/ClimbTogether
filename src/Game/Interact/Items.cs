@@ -136,7 +136,13 @@ namespace ClimbTogether.Game.Interact
                 Replicator.Unregister(ni);
                 return true;
             }
-            if (ni.LocallyTaken) return false;
+            if (ni.LocallyTaken)
+            {
+                if (!_pending.TryGetValue(id, out var again) || !again.Dropped) return false;
+                again.Dropped = false;
+                again.Item = item;
+                return true;
+            }
             var where = WorldPlacement.Capture(drop.transform);
             ni.LocallyTaken = true; ni.TakenAt = Time.time;
             _pending[id] = new PendingPickup { Item = item, Obj = ni, Time = Time.time, Where = where };
@@ -158,13 +164,15 @@ namespace ClimbTogether.Game.Interact
             DenyReason? deny = null;
             if (_taken.ContainsKey(m.Id)) deny = DenyReason.Taken;
             else if (ni == null || ni.ItemObject == null) deny = DenyReason.Gone;
-            else if (!ni.gameObject.activeSelf) deny = DenyReason.Taken;
+            else if (!ni.gameObject.activeSelf && ni.Authority != ctx.Sender) deny = DenyReason.Taken;
             else if (!ni.ItemObject.canPickup) deny = DenyReason.NotAllowed;
             else if (!InteractScope.InRange(ctx.Sender, ni.transform.position, 12f)) deny = DenyReason.NotAllowed;
             else if (PickupFilter != null && !PickupFilter(m.Id, ctx.Sender)) deny = DenyReason.NotAllowed;
             else if (DevRefuseNext > 0) { DevRefuseNext--; deny = DenyReason.NotAllowed; CtLog.Info($"[Items] dev: refusing #{ctx.Sender}'s pickup of {m.Id}"); }
             if (deny.HasValue)
             {
+                CtLog.Info($"[Items] refused #{ctx.Sender}'s pickup of {(ni != null ? ni.name : "missing item")} {m.Id}: {deny.Value}" +
+                    $" (taken by {(_taken.TryGetValue(m.Id, out var holder) ? "#" + holder : "nobody")}{(ni != null ? $", active={ni.gameObject.activeSelf}, authority #{ni.Authority}" : "")})");
                 Net.Send(new ItemPickupDenied { Id = m.Id, Reason = deny.Value }, Target.ToPeer(ctx.Sender));
                 return;
             }
@@ -211,6 +219,7 @@ namespace ClimbTogether.Game.Interact
         {
             if (!ctx.FromHost || !_pending.TryGetValue(m.Id, out var p)) return;
             _pending.Remove(m.Id);
+            CtLog.Info($"[Items] host refused my pickup of {p.Item?.prefabName} {m.Id}: {m.Reason}{(m.Reason != DenyReason.NotAllowed ? ", item removed" : "")}");
             UndoPickup(p.Item, p.Obj, m.Reason != DenyReason.NotAllowed, p.Where);
         }
 
@@ -272,7 +281,6 @@ namespace ClimbTogether.Game.Interact
                 }
                 catch (Exception e) { CtLog.Warn("Undo pickup failed: " + e.Message); }
             }
-            CtLog.Debug($"[Items] pickup undone ({(destroy ? "taken by another player" : "refused")})");
         }
 
 
