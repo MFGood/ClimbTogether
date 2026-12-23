@@ -1,0 +1,121 @@
+name: Bug report
+description: Something is broken, out of sync or crashes
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One bug per issue, please. You can write in English or Russian. / Можно писать на русском.
+
+        Before reporting, check that everyone is on the [latest version](https://github.com/cutekitek/ClimbTogether/releases) of the mod.
+
+        **Save the log before you start the game again**: it is overwritten on every launch.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What went wrong, and what should have happened instead?
+      placeholder: |
+        I picked up the Translocator and it vanished from the world, but did not appear in my hand.
+        It should have ended up in my hand.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: |
+        List what each player did, starting from the last normal moment. Say who was the host and who was a client.
+        If you don't know how to repeat it, describe what everyone was doing right before it happened.
+      placeholder: |
+        1. The host started a Campaign run with one client
+        2. The client died in Pipeworks and the host respawned them at a computer
+        3. The client picked up an item the host had dropped
+        4. The item vanished for both players
+    validations:
+      required: true
+
+  - type: input
+    id: location
+    attributes:
+      label: Game mode and place
+      description: The mode, the region, and the room or object if it matters.
+      placeholder: Campaign, Habitation, the elevator at the start
+    validations:
+      required: true
+
+  - type: dropdown
+    id: affected
+    attributes:
+      label: Who sees the bug
+      options:
+        - Everyone
+        - Only the host
+        - Only clients (all of them)
+        - Only one client
+        - I don't know
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen
+      options:
+        - Every time
+        - Sometimes
+        - Happened once
+        - I haven't tried to repeat it
+    validations:
+      required: true
+
+  - type: input
+    id: players
+    attributes:
+      label: Number of players
+      placeholder: "3"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: circumstances
+    attributes:
+      label: Did any of this happen earlier in the run
+      description: Tick everything that applies.
+      options:
+        - label: Someone died or was respawned
+        - label: Someone disconnected, reconnected or joined mid-run
+        - label: The run was continued from a save
+        - label: Console commands or cheats were used
+        - label: The players were in different levels or side branches
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Drag `LogOutput.log` into this field. **Attach the logs of both the host and the player who had the bug** if you can, and say which is whose.
+
+        Where to find it:
+        - **r2modman**: Settings → Browse profile folder → `BepInEx/LogOutput.log`
+        - **Other mod managers**: open the profile folder → `BepInEx/LogOutput.log`
+        - **Installed by hand**: game folder → `BepInEx/LogOutput.log`
+
+        The log already contains the game and mod versions, the list of your mods, the seed and the run settings. It also contains player names, Steam IDs and folder paths, and issues are public, so remove those if you don't want to share them. If the file is too big to upload, put it in a `.zip`.
+      placeholder: |
+        Host: LogOutput.log
+        Client: LogOutput.log
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, video and anything else
+      description: |
+        A video helps most with sync bugs, ideally from both players' screens.
+        If the bug happens without ClimbTogether too, or goes away when other mods are turned off, mention it here.
+    validations:
+      required: false
