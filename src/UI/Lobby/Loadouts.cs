@@ -10,7 +10,7 @@ namespace ClimbTogether.UI.Lobby
         {
             var save = StatManager.saveData;
             if (save == null || mode == null) return new List<string>();
-            var list = save.GetGamemodeTrinkets(mode.GetGamemodeName());
+            var list = save.GetGameMode(mode.GetGamemodeName())?.activeTrinkets;
             return list != null ? new List<string>(list) : new List<string>();
         }
 
