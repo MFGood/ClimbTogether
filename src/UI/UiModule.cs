@@ -110,7 +110,11 @@ namespace ClimbTogether.UI
             }
         }
 
-        public override void OnSessionStarted() => ChatFeed.System("Session started");
+        public override void OnSessionStarted()
+        {
+            if (Net.IsHost && !UiInput.InMainMenu()) MultiplayerMenu.Close();
+            ChatFeed.System("Session started");
+        }
 
         public override void OnSessionEnded(string reason)
         {

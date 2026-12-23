@@ -161,10 +161,10 @@ namespace ClimbTogether.Game.World
         internal static void HostSessionStarted()
         {
             if (CL_GameManager.gMan == null || (WorldLoader.instance == null && !SceneWorld.Applies) || IsMenuGamemode()) return;
-            var cfg = _lastConfig ?? new SessionConfig();
-            cfg.RefreshProgression();
-            HostBeginRun(cfg);
-            StartGate.Reset();
+            var gm = CL_GameManager.gMan;
+            if (WorldPause.MenuOpen) gm.UnPause();
+            CtLog.Info("[World] hosting started during a run: restarting it");
+            gm.RestartScene();
         }
 
         internal static void PeerJoined(NetPeerInfo p)
@@ -398,8 +398,6 @@ namespace ClimbTogether.Game.World
         }
 
 
-        private static SessionConfig _lastConfig;
-
         internal static void InitializeGlobalsPrefix(CL_GameManager gm)
         {
             _capturing = SessionConfig.CaptureBeforeInit(gm);
@@ -429,7 +427,6 @@ namespace ClimbTogether.Game.World
             var cfg = _capturing ?? new SessionConfig();
             _capturing = null;
             cfg.CaptureAfterInit();
-            _lastConfig = cfg;
             if (!Net.Active) return;
             if (IsMenuGamemode()) return;
             WorldLoader.customSeed = true;
