@@ -10,11 +10,14 @@ namespace ClimbTogether.Networking
         private readonly double[] _times;
         private int _count, _head;
         private readonly Lerp _lerp;
+        private double _lastRender = double.NegativeInfinity;
+        private bool _lastExtrapolated;
 
         public static double InterpolationDelay = 0.1;
         public double MaxExtrapolation = 0.25;
         public const double MinExtrapolationSpan = 0.015;
         public const float MaxExtrapolationT = 2f;
+        public const double MaxCorrectionAge = 0.5;
 
         public SnapshotBuffer(Lerp lerp, int capacity = 32)
         {
@@ -24,7 +27,19 @@ namespace ClimbTogether.Networking
 
         public int Count => _count;
 
-        public void Clear() { _count = 0; _head = 0; }
+        public void Clear() { _count = 0; _head = 0; _lastRender = double.NegativeInfinity; _lastExtrapolated = false; }
+
+        public bool PushCorrected(double time, in T state, out T shown, out T corrected)
+        {
+            shown = default; corrected = default;
+            bool correct = _lastExtrapolated && _count > 0 && time > _times[_head]
+                && Net.Time - InterpolationDelay - _lastRender < MaxCorrectionAge;
+            if (correct) SampleAt(_lastRender, out shown);
+            Push(time, in state);
+            if (!correct) return false;
+            SampleAt(_lastRender, out corrected);
+            return true;
+        }
 
         public void Push(double time, in T state)
         {
@@ -40,6 +55,13 @@ namespace ClimbTogether.Networking
         private int Idx(int ageFromNewest) => (_head - ageFromNewest + _states.Length) % _states.Length;
 
         public bool Sample(double renderTime, out T result)
+        {
+            _lastRender = renderTime;
+            _lastExtrapolated = _count > 0 && renderTime > _times[_head];
+            return SampleAt(renderTime, out result);
+        }
+
+        private bool SampleAt(double renderTime, out T result)
         {
             result = default;
             if (_count == 0) return false;

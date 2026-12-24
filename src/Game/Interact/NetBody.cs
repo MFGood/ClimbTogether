@@ -19,6 +19,7 @@ namespace ClimbTogether.Game.Interact
 
         protected struct BodyState { public ushort Level; public Vector3 Local; public Quaternion Rot; }
         private SnapshotBuffer<BodyState> _buf;
+        private CorrectionSmoother _corr;
         private ushort _lastLevel;
         private Vector3 _lastVelLocal;
 
@@ -127,7 +128,11 @@ namespace ClimbTogether.Game.Interact
             }
             Setup();
             _lastLevel = level; _lastVelLocal = vel;
-            _buf.Push(time, new BodyState { Level = level, Local = local, Rot = rot });
+            if (_buf.PushCorrected(time, new BodyState { Level = level, Local = local, Rot = rot }, out var shown, out var corrected))
+            {
+                if (shown.Level == corrected.Level) _corr.Add(shown.Local, corrected.Local, shown.Rot, corrected.Rot);
+                else _corr.Reset();
+            }
         }
 
         protected virtual bool IgnoreState() => false;
@@ -140,6 +145,7 @@ namespace ClimbTogether.Game.Interact
             if (Detached) return;
             if (HasAuthority)
             {
+                _corr.Reset();
                 if (_forced) ReleaseKinematic();
                 if (Authority != NetConst.HostPeer && !Net.IsHost) TickSettle();
                 return;
@@ -151,8 +157,10 @@ namespace ClimbTogether.Game.Interact
             }
             if (!_forced) ForceKinematic();
             else if (Rigid != null && !Rigid.isKinematic) Rigid.isKinematic = true;
-            if (_buf != null && _buf.SampleNow(out var s) && LevelSpace.TryToWorld(s.Level, s.Local, out var world))
+            _corr.Decay(Time.deltaTime);
+            if (_buf != null && _buf.SampleNow(out var s) && LevelSpace.TryToWorld(s.Level, s.Local + _corr.Pos, out var world))
             {
+                s.Rot = _corr.Rot * s.Rot;
                 var rot = LevelSpace.RotToWorld(s.Level, s.Rot);
                 if (Rigid != null) { Rigid.position = world; Rigid.rotation = rot; }
                 transform.SetPositionAndRotation(world, rot);

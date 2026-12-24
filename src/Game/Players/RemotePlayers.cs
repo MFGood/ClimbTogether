@@ -16,6 +16,7 @@ namespace ClimbTogether.Game.Players
         public bool Resolved;
         public Vector3 WorldPos;
         public Transform Carrier;
+        public CorrectionSmoother Correction;
         private Vector3 _carrierPos;
         private Quaternion _carrierRot;
         private Vector3 _slip;
@@ -115,7 +116,7 @@ namespace ClimbTogether.Game.Players
             foreach (var rp in All.Values)
             {
                 rp.Avatar?.Destroy();
-                rp.Avatar = null; rp.Proxy = null; rp.Buffer.Clear(); rp.DropCarrier(); rp.HasState = false; rp.Resolved = false;
+                rp.Avatar = null; rp.Proxy = null; rp.Buffer.Clear(); rp.DropCarrier(); rp.Correction.Reset(); rp.HasState = false; rp.Resolved = false;
                 rp.LastPoseTime = 0;
                 var e = PlayerRegistry.Get(rp.Peer);
                 if (e != null)
@@ -132,7 +133,13 @@ namespace ClimbTogether.Game.Players
             if (ctx.IsLocal) return;
             var rp = GetOrAdd(ctx.Sender);
             if (rp == null) return;
-            rp.Buffer.Push(ctx.SentTime, in m.State);
+            if (rp.Buffer.PushCorrected(ctx.SentTime, in m.State, out var shown, out var corrected))
+            {
+                if (shown.Level == corrected.Level && shown.Carrier == corrected.Carrier
+                    && TryPlace(in shown, out var sw, out _) && TryPlace(in corrected, out var cw, out _))
+                    rp.Correction.Add(sw, cw, Quaternion.Euler(0f, shown.Yaw, 0f), Quaternion.Euler(0f, corrected.Yaw, 0f));
+                else rp.Correction.Reset();
+            }
             rp.LastPoseTime = ctx.SentTime;
         }
 
@@ -145,6 +152,7 @@ namespace ClimbTogether.Game.Players
             s.Level = m.Level; s.Pos = m.LocalPos; s.Vel = Vector3.zero;
             s.Carrier = NetId.None; s.CarrierPos = Vector3.zero; s.Lead = Vector3.zero;
             rp.DropCarrier();
+            rp.Correction.Reset();
             rp.Buffer.Clear();
             rp.Buffer.Push(ctx.SentTime, in s);
         }
@@ -185,11 +193,14 @@ namespace ClimbTogether.Game.Players
                 {
                     rp.Resolved = false;
                     rp.DropCarrier();
+                    rp.Correction.Reset();
                     entry.InWorld = false;
                     rp.Avatar?.SetVisible(false);
                     SetProxyActive(rp, false);
                     continue;
                 }
+                rp.Correction.Decay(dt);
+                if (rp.Correction.Active) s.Yaw += Mathf.DeltaAngle(0f, rp.Correction.Rot.eulerAngles.y);
                 rp.Current = s; rp.HasState = true;
                 entry.Level = s.Level;
                 entry.Ascent = Mathf.Max(entry.Ascent, s.Ascent);
@@ -199,6 +210,9 @@ namespace ClimbTogether.Game.Players
                 rp.Resolved = TryPlace(in s, out var world, out var carrier);
                 Vector3 carried = rp.Slip(wasPlaced && rp.Resolved, carrier, dt, ref world);
                 carried += rp.FollowCarrier(carrier);
+                Vector3 rawWorld = world;
+                if (rp.Resolved) world += rp.Correction.Pos;
+                else rp.Correction.Reset();
                 if (rp.Resolved)
                 {
                     rp.WorldPos = world;
@@ -214,8 +228,8 @@ namespace ClimbTogether.Game.Players
                     if (show)
                     {
                         rp.Avatar.Carry(carried);
-                        Vector3 h0 = HandWorld(rp, 0, in s, in s.H0, world, out bool g0);
-                        Vector3 h1 = HandWorld(rp, 1, in s, in s.H1, world, out bool g1);
+                        Vector3 h0 = HandWorld(rp, 0, in s, in s.H0, world, rawWorld, out bool g0);
+                        Vector3 h1 = HandWorld(rp, 1, in s, in s.H1, world, rawWorld, out bool g1);
                         rp.Avatar.SetCharacter(rp.Character);
                         rp.Avatar.Apply(world, s.Yaw, s.Pitch, s.Has(PoseFlags.Crouch), h0, g0, h1, g1, dt, rp.Held, s.Flags, s.Move);
                     }
@@ -270,7 +284,7 @@ namespace ClimbTogether.Game.Players
             return true;
         }
 
-        private static Vector3 HandWorld(RemotePlayer rp, int i, in PoseState s, in HandPose h, Vector3 bodyWorld, out bool gripping)
+        private static Vector3 HandWorld(RemotePlayer rp, int i, in PoseState s, in HandPose h, Vector3 bodyWorld, Vector3 rawBodyWorld, out bool gripping)
         {
             bool riding = rp.Carrier != null;
             if (!riding && Time.time < rp.EventUntil[i])
@@ -283,7 +297,7 @@ namespace ClimbTogether.Game.Players
             if (gripping && LevelSpace.TryToWorld(s.Level, s.Pos + h.RelPos, out var hw))
             {
                 if (!riding) return hw;
-                if (LevelSpace.TryToWorld(s.Level, s.Pos, out var levelBody)) return bodyWorld + hw - levelBody;
+                if (LevelSpace.TryToWorld(s.Level, s.Pos, out var levelBody)) return rawBodyWorld + hw - levelBody;
             }
             gripping = false;
             return rp.Avatar.ViewHand(i, bodyWorld, in s, in h);

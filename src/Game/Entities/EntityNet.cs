@@ -64,6 +64,7 @@ namespace ClimbTogether.Game.Entities
         }
 
         private readonly SnapshotBuffer<Snap> _buf = new SnapshotBuffer<Snap>(LerpSnap, 16);
+        private CorrectionSmoother _corr;
 
         public bool IsPuppetNow => Net.Active && !HasAuthority;
 
@@ -189,7 +190,11 @@ namespace ClimbTogether.Game.Entities
             if (r.Overflow || HasAuthority || Entity == null || TakenLocally) return;
             FollowHostActive(hostActive);
 
-            _buf.Push(time, s);
+            if (_buf.PushCorrected(time, s, out var shown, out var corrected))
+            {
+                if (shown.Level == corrected.Level) _corr.Add(shown.Pos, corrected.Pos, shown.Rot, corrected.Rot);
+                else _corr.Reset();
+            }
             if (!_hasSnap && !PoseOverridden) { _hasSnap = true; ApplySnap(s); }
 
             bool hurt = float.IsNaN(_repHealth) ? health < Entity.maxHealth : health < _repHealth;
@@ -339,7 +344,7 @@ namespace ClimbTogether.Game.Entities
             {
                 Authority = ni.Authority;
                 ItemBindings++;
-                _buf.Clear(); _hasSnap = false;
+                _buf.Clear(); _corr.Reset(); _hasSnap = false;
             }
         }
 
@@ -352,8 +357,11 @@ namespace ClimbTogether.Game.Entities
             CarryTick();
             if (!puppet) return;
 
-            if (!PoseOverridden && _buf.SampleNow(out var s))
+            _corr.Decay(Time.deltaTime);
+            if (PoseOverridden) _corr.Reset();
+            else if (_buf.SampleNow(out var s))
             {
+                if (_corr.Active) { s.Pos += _corr.Pos; s.Rot = _corr.Rot * s.Rot; }
                 ApplySnap(s);
                 PuppetVelocity = s.Level != LevelSpace.NoLevel && LevelSpace.TryGetLevel(s.Level, out var lt) ? lt.TransformDirection(s.Vel) : s.Vel;
             }
@@ -363,7 +371,7 @@ namespace ClimbTogether.Game.Entities
 
         protected virtual bool PoseOverridden => CarryOverride;
 
-        protected void ClearSnapshots() { _buf.Clear(); _hasSnap = false; }
+        protected void ClearSnapshots() { _buf.Clear(); _corr.Reset(); _hasSnap = false; }
 
         protected virtual void PuppetUpdate()
         {
@@ -379,7 +387,7 @@ namespace ClimbTogether.Game.Entities
                 if (puppet) { _savedKinematic = Body.isKinematic; Body.isKinematic = true; }
                 else Body.isKinematic = _savedKinematic;
             }
-            if (!puppet) _buf.Clear();
+            if (!puppet) { _buf.Clear(); _corr.Reset(); }
             OnPuppetModeChanged(puppet);
         }
 
