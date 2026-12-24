@@ -34,7 +34,7 @@ namespace ClimbTogether.Networking.SessionUnity
                 CanStart = CanStart,
                 NextIdStart = Replicator.NextSlotStart,
                 ApplyIdStart = Replicator.StartDynamicIdsAt,
-                DefaultJoinAddress = () => SteamMode ? null : CtConfig.LocalAddress.Value + ":" + CtConfig.EffectivePort,
+                DefaultJoinAddress = () => SteamMode ? null : CtConfig.LocalAddress.Value.Contains(":") ? CtConfig.LocalAddress.Value : CtConfig.LocalAddress.Value + ":" + CtConfig.EffectivePort,
             };
             Session = new NetSession(opt);
             Net.Backend = Session;
