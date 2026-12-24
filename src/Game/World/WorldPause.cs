@@ -61,6 +61,48 @@ namespace ClimbTogether.Game.World
         }
     }
 
+    [HarmonyPatch(typeof(CL_GameManager), "Update")]
+    internal static class Patch_CL_GameManager_Update_PauseFlag
+    {
+        private static void Prefix(CL_GameManager __instance, out bool __state)
+        {
+            __state = false;
+            if (!SessionPause.HoldingFlag || __instance == null || !__instance.isPaused) return;
+            __instance.isPaused = false;
+            __state = true;
+        }
+
+        private static System.Exception Finalizer(System.Exception __exception, CL_GameManager __instance, bool __state)
+        {
+            if (__state && __instance != null && SessionPause.HoldingFlag) __instance.isPaused = true;
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(DEN_Remains_Active), "Update")]
+    internal static class Patch_DEN_Remains_Active_Update
+    {
+        private static bool Prefix() => !SessionPause.Active;
+    }
+
+    [HarmonyPatch]
+    internal static class Patch_RunEnding
+    {
+        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+        {
+            foreach (string n in new[] { "RestartScene", "LoadMainMenu", "LoadScene", "LoadGamemode", "KillPlayer", "UnsafeExit", "Win" })
+            {
+                var m = AccessTools.Method(typeof(UT_GameStateController), n);
+                if (m != null) yield return m;
+            }
+            yield return AccessTools.Method(typeof(CL_GameManager), nameof(CL_GameManager.Die));
+            yield return AccessTools.Method(typeof(CL_GameManager), nameof(CL_GameManager.RestartScene));
+            yield return AccessTools.Method(typeof(CL_GameManager), nameof(CL_GameManager.LoadScene), new[] { typeof(string), typeof(bool) });
+        }
+
+        private static void Prefix() => SessionPause.EndingAt = Time.unscaledTime;
+    }
+
     [HarmonyPatch(typeof(CL_GameManager), nameof(CL_GameManager.RefreshTimescale))]
     internal static class Patch_CL_GameManager_RefreshTimescale
     {
@@ -96,16 +138,33 @@ namespace ClimbTogether.Game.World
         private static string _sentWaiting = "";
 
         public static uint Mask { get; private set; }
+        public static double ResumeAt { get; private set; }
+        public static bool CountingDown => ResumeAt > 0 && Net.Time < ResumeAt;
+        public static int CountdownSecondsLeft => CountingDown ? Mathf.Max(1, Mathf.CeilToInt((float)(ResumeAt - Net.Time))) : 0;
+        public static int CountdownSeconds = 3;
+        private static double _hostResumeAt;
+        private static bool _hostWasPaused;
+        private static int _lastBeep;
         public static string Waiting { get; private set; } = "";
         public static int WaitingCount { get; private set; }
         private static bool WaitingApplies => WaitingCount > 0 && (Net.IsHost || Rejoin.Settled);
-        public static bool Active => Net.Active && (Mask != 0 || WaitingApplies) && !CL_GameManager.runHasEnded && CL_GameManager.gMan != null && !NetScene.InMenu;
+        public static bool Active => Net.Active && (Mask != 0 || WaitingApplies || CountingDown) && !CL_GameManager.runHasEnded && CL_GameManager.gMan != null && !NetScene.InMenu;
         public static bool WaitingShown => Net.Active && WaitingApplies;
         public static int Broadcasts, Dropped, Healed;
         internal static float DevMuteUntil;
+        internal static float EndingAt = -100f;
+        private static int _settleFrame = -1;
+        private static bool _flagByUs;
+        private static CL_GameManager _flagGm;
+        internal static bool HoldingFlag => _flagByUs && _flagGm == CL_GameManager.gMan;
 
         internal static void Init()
         {
+            var cfg = ConfigKeys.Bind(ConfigKeys.Rules, "ResumeCountdownSeconds", CountdownSeconds, new BepInEx.Configuration.ConfigDescription(
+                "Host only. When every player has closed the pause menu, the run stays frozen this many seconds while a countdown beeps, " +
+                "so everyone can get ready. 0 = resume at once.", new BepInEx.Configuration.AcceptableValueRange<int>(0, 10)));
+            if (cfg != null) CountdownSeconds = Mathf.Clamp(cfg.Value, 0, 10);
+            ResumeBeeps.Bind();
             Net.On<PauseRequestMsg>(OnRequest);
             Net.On<PauseStateMsg>(OnState);
         }
@@ -114,8 +173,32 @@ namespace ClimbTogether.Game.World
         {
             if (!Net.Active) return;
             _nextReport = Time.unscaledTime + HeartbeatSeconds;
+            if (open && LocalOutOfPlay())
+            {
+                if (!_deadPauseLogged) CtLog.Info("[World] pause: the local player is dead or spectating; the menu does not pause the others");
+                _deadPauseLogged = true;
+                open = false;
+            }
+            else if (!open) _deadPauseLogged = false;
             if (Net.IsHost) HostReport(Net.LocalPeer, open);
             else Net.Send(new PauseRequestMsg { Open = open }, Target.Host);
+        }
+
+        private static bool _deadPauseLogged;
+
+        private static bool LocalOutOfPlay()
+        {
+            var p = ENT_Player.playerObject;
+            return p != null && (p.dead || Spectator.Active);
+        }
+
+        private static string NoCountdownReason()
+        {
+            if (CL_GameManager.runHasEnded || CL_GameManager.gMan == null || NetScene.InMenu) return "the run has ended";
+            if (Time.unscaledTime - EndingAt < 1.5f) return "the run is ending or restarting";
+            int alive = PlayerRegistry.AliveCount;
+            if (alive <= 1) return alive == 1 ? "only one player is alive" : "nobody is alive";
+            return null;
         }
 
         private static void HostReport(byte peer, bool open)
@@ -133,7 +216,7 @@ namespace ClimbTogether.Game.World
         {
             var info = Net.GetPeer(peer);
             if (info == null) return false;
-            if (peer == Net.LocalPeer) return WorldPause.MenuOpen && CL_GameManager.gMan != null;
+            if (peer == Net.LocalPeer) return WorldPause.MenuOpen && CL_GameManager.gMan != null && !LocalOutOfPlay();
             return info.InGame && now - _lastReport[peer] <= StaleSeconds;
         }
 
@@ -152,15 +235,36 @@ namespace ClimbTogether.Game.World
                 CtLog.Info($"[World] pause: peer {i} no longer counts (left / not in the run / no report for {StaleSeconds:0} s): dropped");
             }
             string waiting = WaitingText();
-            bool changed = eff != Mask || waiting != _sentWaiting;
+            bool pausedNow = eff != 0 || _await.Count > 0;
+            double resumeAt = _hostResumeAt;
+            if (pausedNow) { resumeAt = 0; _settleFrame = -1; }
+            else if (_hostWasPaused && CountdownSeconds > 0 && !CL_GameManager.runHasEnded && CL_GameManager.gMan != null)
+            {
+                if (_settleFrame < 0) _settleFrame = Time.frameCount;
+                if (Time.frameCount < _settleFrame + 2) { _nextHostTick = 0f; return; }
+                _settleFrame = -1;
+                string why = NoCountdownReason();
+                if (why == null)
+                {
+                    resumeAt = Net.Time + CountdownSeconds;
+                    CtLog.Info($"[World] pause: everyone resumed; the run continues in {CountdownSeconds} s");
+                }
+                else CtLog.Info($"[World] pause: everyone resumed; no countdown because {why}");
+            }
+            else _settleFrame = -1;
+            if (resumeAt > 0 && Net.Time >= resumeAt) resumeAt = 0;
+            if (resumeAt == 0 && _hostResumeAt > 0 && pausedNow) CtLog.Info("[World] pause: countdown cancelled, paused again");
+            _hostWasPaused = pausedNow;
+            bool changed = eff != Mask || waiting != _sentWaiting || resumeAt != _hostResumeAt;
+            _hostResumeAt = resumeAt;
             if (eff != Mask) CtLog.Info($"[World] pause: set {Mask:X} -> {eff:X}");
-            if ((changed || (heartbeat && (eff != 0 || _await.Count > 0))) && Time.unscaledTime >= DevMuteUntil)
+            if ((changed || (heartbeat && (pausedNow || resumeAt > 0))) && Time.unscaledTime >= DevMuteUntil)
             {
                 Broadcasts++;
                 _sentWaiting = waiting;
-                Net.Send(new PauseStateMsg { Mask = eff, Waiting = waiting, WaitingCount = (byte)_await.Count }, Target.Others);
+                Net.Send(new PauseStateMsg { Mask = eff, Waiting = waiting, WaitingCount = (byte)_await.Count, ResumeAt = resumeAt }, Target.Others);
             }
-            Apply(eff, waiting, _await.Count);
+            Apply(eff, waiting, _await.Count, resumeAt);
         }
 
         private static string WaitingText()
@@ -213,12 +317,14 @@ namespace ClimbTogether.Game.World
         {
             if (!Net.IsClient || !ctx.FromHost) return;
             _lastStateAt = Time.unscaledTime;
-            Apply(m.Mask, m.Waiting ?? "", m.WaitingCount);
+            Apply(m.Mask, m.Waiting ?? "", m.WaitingCount, m.ResumeAt);
         }
 
-        private static void Apply(uint mask, string waiting, int count)
+        private static void Apply(uint mask, string waiting, int count, double resumeAt)
         {
             Mask = mask;
+            ResumeAt = mask == 0 && count == 0 && resumeAt > 0 && !double.IsNaN(resumeAt) && !double.IsInfinity(resumeAt)
+                ? System.Math.Min(resumeAt, Net.Time + 10.5) : 0;
             Waiting = count > 0 ? waiting ?? "" : "";
             WaitingCount = count;
             Refresh();
@@ -226,13 +332,42 @@ namespace ClimbTogether.Game.World
 
         private static void Refresh()
         {
+            Beep();
             bool active = Active;
+            SyncFlag(active);
             if (active != _lastActive)
             {
                 _lastActive = active;
                 if (CL_GameManager.gMan != null) CL_GameManager.RefreshTimescale();
             }
             SyncAudio();
+        }
+
+        private static void Beep()
+        {
+            int left = CountdownSecondsLeft;
+            if (left == _lastBeep) return;
+            bool resumed = _lastBeep > 0 && left == 0 && Mask == 0 && WaitingCount == 0;
+            _lastBeep = left;
+            if (left > 0) ResumeBeeps.Tick();
+            else if (resumed) ResumeBeeps.Go();
+        }
+
+        private static void SyncFlag(bool active)
+        {
+            var gm = CL_GameManager.gMan;
+            if (_flagByUs && _flagGm != gm) { _flagByUs = false; _flagGm = null; }
+            if (gm == null) return;
+            if (active)
+            {
+                if (!gm.isPaused) { gm.isPaused = true; _flagByUs = true; _flagGm = gm; }
+            }
+            else if (_flagByUs)
+            {
+                _flagByUs = false;
+                _flagGm = null;
+                if (!CL_GameManager.runHasEnded) gm.isPaused = false;
+            }
         }
 
         private static void SyncAudio()
@@ -275,6 +410,7 @@ namespace ClimbTogether.Game.World
             if (Net.IsHost && _await.Count > 0 && !WorldPause.MenuOpen && !Notices.HotkeysBlocked && Notices.HotkeyDown(KeyCode.P)) HostContinue();
             if (Net.IsHost)
             {
+                if (_hostResumeAt > 0 && Net.Time >= _hostResumeAt) _nextHostTick = 0f;
                 if (now >= _nextHostTick)
                 {
                     _nextHostTick = now + 0.25f;
@@ -287,7 +423,7 @@ namespace ClimbTogether.Game.World
             {
                 CtLog.Warn($"[World] pause: no word from the host for {StaleSeconds:0} s while paused: resuming here");
                 Healed++;
-                Apply(0, "", 0);
+                Apply(0, "", 0, 0);
             }
             Refresh();
         }
@@ -306,6 +442,8 @@ namespace ClimbTogether.Game.World
             if (!Net.IsHost) return;
             _hostRaw = WorldPause.MenuOpen && Net.LocalPeer < 32 ? 1u << Net.LocalPeer : 0u;
             _await.Clear();
+            _hostWasPaused = false;
+            _hostResumeAt = 0;
             HostRecompute(true);
         }
 
@@ -318,13 +456,16 @@ namespace ClimbTogether.Game.World
 
         internal static void PeerJoined(byte peer)
         {
-            if (Net.IsHost && (Mask != 0 || _await.Count > 0)) Net.Send(new PauseStateMsg { Mask = Mask, Waiting = WaitingText(), WaitingCount = (byte)_await.Count }, Target.ToPeer(peer));
+            if (Net.IsHost && (Mask != 0 || _await.Count > 0 || _hostResumeAt > 0)) Net.Send(new PauseStateMsg { Mask = Mask, Waiting = WaitingText(), WaitingCount = (byte)_await.Count, ResumeAt = _hostResumeAt }, Target.ToPeer(peer));
         }
 
         internal static void Reset()
         {
             bool was = _lastActive || Mask != 0 || WaitingCount > 0;
             _hostRaw = 0; Mask = 0; _wasDead = false; _lastActive = false;
+            ResumeAt = 0; _hostResumeAt = 0; _hostWasPaused = false; _lastBeep = 0; _settleFrame = -1;
+            if (_flagByUs) { var gm = CL_GameManager.gMan; if (gm != null && gm == _flagGm && !CL_GameManager.runHasEnded) gm.isPaused = false; }
+            _flagByUs = false; _flagGm = null;
             _await.Clear(); _sentWaiting = ""; Waiting = ""; WaitingCount = 0;
             if (_audioPausedByUs) { AudioListener.pause = false; _audioPausedByUs = false; }
             if (was) RestoreTimeScale();
@@ -337,7 +478,7 @@ namespace ClimbTogether.Game.World
             catch (System.Exception e) { CtLog.Debug("[World] pause: refresh time scale: " + e.Message); Time.timeScale = 1f; }
         }
 
-        public static string Describe() => $"pause mask={Mask:X} raw={_hostRaw:X} waiting={WaitingCount}({Waiting}) menu={WorldPause.MenuOpen} active={Active} ts={Time.timeScale:0.##} audioPaused={AudioListener.pause} broadcasts={Broadcasts} dropped={Dropped} healed={Healed}";
+        public static string Describe() => $"pause mask={Mask:X} raw={_hostRaw:X} resumeIn={(CountingDown ? ResumeAt - Net.Time : 0):0.0} waiting={WaitingCount}({Waiting}) menu={WorldPause.MenuOpen} active={Active} flag={_flagByUs} ts={Time.timeScale:0.##} audioPaused={AudioListener.pause} broadcasts={Broadcasts} dropped={Dropped} healed={Healed}";
     }
 
 
@@ -355,7 +496,8 @@ namespace ClimbTogether.Game.World
         public uint Mask;
         public byte WaitingCount;
         public string Waiting;
-        public void Write(BitWriter w) { w.WriteUInt(Mask); w.WriteByte(WaitingCount); w.WriteString(Waiting ?? "", 200); }
-        public void Read(BitReader r) { Mask = r.ReadUInt(); WaitingCount = r.ReadByte(); Waiting = r.ReadString(200); }
+        public double ResumeAt;
+        public void Write(BitWriter w) { w.WriteUInt(Mask); w.WriteByte(WaitingCount); w.WriteString(Waiting ?? "", 200); w.WriteULong((ulong)System.BitConverter.DoubleToInt64Bits(ResumeAt)); }
+        public void Read(BitReader r) { Mask = r.ReadUInt(); WaitingCount = r.ReadByte(); Waiting = r.ReadString(200); ResumeAt = System.BitConverter.Int64BitsToDouble((long)r.ReadULong()); }
     }
 }

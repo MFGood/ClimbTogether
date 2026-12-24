@@ -20,6 +20,7 @@ namespace ClimbTogether.UI
         private static float _nextText;
         private static bool _textShown;
         private static TMP_Text _deathTitle, _deathBody, _pauseTitle, _pauseBy;
+        private static int _shownCount = -1;
 
         internal static void LateUpdate()
         {
@@ -35,7 +36,7 @@ namespace ClimbTogether.UI
             Plates(session);
             bool anyText = killcam || spectating || paused;
             float now = Time.unscaledTime;
-            bool refresh = anyText && (!_textShown || now >= _nextText);
+            bool refresh = anyText && (!_textShown || now >= _nextText || SessionPause.CountdownSecondsLeft != _shownCount);
             _textShown = anyText;
             if (refresh) _nextText = now + 0.25f;
             Hud.Show(_death, killcam || spectating);
@@ -156,6 +157,16 @@ namespace ClimbTogether.UI
 
         private static void Paused()
         {
+            int left = SessionPause.CountdownSecondsLeft;
+            _shownCount = left;
+            if (left > 0)
+            {
+                _pause.sizeDelta = new Vector2(0f, 104f);
+                GameUi.Set(_pauseTitle, "RESUMING IN " + left);
+                GameUi.Set(_pauseBy, "Get ready");
+                return;
+            }
+            GameUi.Set(_pauseTitle, "PAUSED");
             var names = _sb.Clear();
             uint mask = SessionPause.Mask;
             foreach (var p in PlayerRegistry.All)
