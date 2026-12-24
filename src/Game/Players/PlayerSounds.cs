@@ -72,6 +72,24 @@ namespace ClimbTogether.Game.Players
 
         public static void ForceResend() => _sentVoices = null;
 
+        private static readonly Dictionary<string, Cosmetic_Voice> _received = new Dictionary<string, Cosmetic_Voice>(StringComparer.OrdinalIgnoreCase);
+
+        public static bool HasVoice(string id) => FindVoice(id) != null;
+
+        public static void AddVoice(string id, Cosmetic_Voice voice)
+        {
+            if (string.IsNullOrEmpty(id) || voice == null) return;
+            _received[id] = voice;
+            _voices[id] = voice;
+            _missingVoices.Remove(id);
+        }
+
+        public static void ClearReceived()
+        {
+            foreach (var id in _received.Keys) _voices.Remove(id);
+            _received.Clear();
+        }
+
         public static void Reset()
         {
             _sentVoices = null;
@@ -240,7 +258,8 @@ namespace ClimbTogether.Game.Players
         private static Cosmetic_Voice FindVoice(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
-            if (_voices.TryGetValue(id, out var v) && v != null) return v;
+            if (_received.TryGetValue(id, out var v) && v != null) return v;
+            if (_voices.TryGetValue(id, out v) && v != null) return v;
             if (_missingVoices.Contains(id)) return null;
             try
             {

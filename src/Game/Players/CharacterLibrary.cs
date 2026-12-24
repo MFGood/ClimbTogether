@@ -117,6 +117,7 @@ namespace ClimbTogether.Game.Players
             public AssetBundle Bundle;
             public CharacterAsset Asset;
             public bool Failed;
+            public bool Received;
         }
 
         private static readonly Dictionary<string, Entry> _entries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
@@ -189,6 +190,54 @@ namespace ClimbTogether.Game.Players
                 catch (Exception e) { CtLog.Warn($"[Characters] reading {json}: {e.Message}"); }
             }
             CtLog.Info($"[Characters] found {_entries.Count}: {string.Join(", ", _entries.Keys)}");
+        }
+
+        public static string DirOf(string id, out string bundle)
+        {
+            bundle = null;
+            EnsureScanned();
+            if (string.IsNullOrEmpty(id) || !_entries.TryGetValue(id, out var e) || e.Received) return null;
+            bundle = e.Manifest.bundle;
+            return e.Dir;
+        }
+
+        public static bool AddReceived(string dir, string id)
+        {
+            EnsureScanned();
+            if (!IsValidId(id) || _entries.ContainsKey(id)) return false;
+            string json = Path.Combine(dir, "character.json");
+            if (!File.Exists(json)) { CtLog.Warn("[Characters] received " + id + " has no character.json"); return false; }
+            try
+            {
+                var m = Newtonsoft.Json.JsonConvert.DeserializeObject<CharacterManifest>(File.ReadAllText(json));
+                if (m == null || m.id != id || !IsSafeBundle(dir, m.bundle) || string.IsNullOrEmpty(m.prefab) || !File.Exists(Path.Combine(dir, m.bundle)))
+                {
+                    CtLog.Warn("[Characters] received " + id + " has a bad manifest");
+                    return false;
+                }
+                if (m.format > SupportedFormat) { CtLog.Warn($"[Characters] received {id}: format {m.format} is newer than supported {SupportedFormat}"); return false; }
+                foreach (var f in Directory.GetFiles(dir))
+                {
+                    string name = Path.GetFileName(f);
+                    if (name != "character.json" && name != m.bundle) { CtLog.Warn($"[Characters] received {id} has an unexpected file {name}"); return false; }
+                }
+                _entries[id] = new Entry { Manifest = m, Dir = dir, Received = true };
+                _missingLogged.Remove(id);
+                return true;
+            }
+            catch (Exception e) { CtLog.Warn($"[Characters] received {id}: {e.Message}"); return false; }
+        }
+
+        public static void RemoveReceived()
+        {
+            var gone = new List<string>();
+            foreach (var kv in _entries) if (kv.Value.Received) gone.Add(kv.Key);
+            foreach (string id in gone)
+            {
+                var e = _entries[id];
+                if (e.Bundle != null) { try { e.Bundle.Unload(true); } catch { } }
+                _entries.Remove(id);
+            }
         }
 
         public static bool Has(string id)
