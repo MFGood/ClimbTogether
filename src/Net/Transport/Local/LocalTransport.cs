@@ -403,6 +403,8 @@ namespace ClimbTogether.Networking.Transport
         private string LanAddress()
         {
             if (_bindAddress != "0.0.0.0") return _bindAddress;
+            var best = NetAdapters.BestGuess();
+            if (best != null) return best.Address.ToString();
             try
             {
                 foreach (var a in Dns.GetHostAddresses(Dns.GetHostName()))

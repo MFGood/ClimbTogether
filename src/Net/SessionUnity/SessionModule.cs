@@ -74,7 +74,21 @@ namespace ClimbTogether.Networking.SessionUnity
                 JitterMs = CtConfig.EffectiveSimJitterMs,
                 LossPercent = CtConfig.EffectiveSimLossPercent,
             };
-            return new LocalTransport(CtConfig.EffectivePort, sim.Enabled ? sim : null);
+            return new LocalTransport(CtConfig.EffectivePort, sim.Enabled ? sim : null, HostBindAddress());
+        }
+
+        private static string HostBindAddress()
+        {
+            string key = CtConfig.HostAdapter?.Value;
+            if (NetAdapters.IsAuto(key)) return "0.0.0.0";
+            var a = NetAdapters.Find(key);
+            if (a != null)
+            {
+                CtLog.Info($"Session: Local transport host adapter {a.Label}");
+                return a.Address.ToString();
+            }
+            CtLog.Warn($"Session: host adapter '{key}' not found or not connected, listening on all adapters");
+            return "0.0.0.0";
         }
 
         public override void Update()
