@@ -22,6 +22,7 @@ namespace ClimbTogether.Game.Players
             _hasLastSent = false;
             HeldItems.ForceResend();
             CharacterChoice.ForceResend();
+            PlayerSounds.ForceResend();
             _nextSend = 0f;
         }
 
@@ -108,6 +109,7 @@ namespace ClimbTogether.Game.Players
 
             HeldItems.TickSend(p);
             CharacterChoice.TickSend();
+            PlayerSounds.TickSend();
 
             float now = Time.unscaledTime;
             if (now < _nextSend) return;
