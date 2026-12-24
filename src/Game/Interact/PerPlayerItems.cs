@@ -72,7 +72,6 @@ namespace ClimbTogether.Game.Interact
             public int SptScans;
             public int Present;
             public int Created;
-            public bool Carried;
             public readonly List<GameObject> Copies = new List<GameObject>();
             public readonly List<NetId> CopyIds = new List<NetId>();
             public readonly HashSet<int> CopyCaptured = new HashSet<int>();
@@ -88,9 +87,6 @@ namespace ClimbTogether.Game.Interact
         private static readonly List<Cluster> _clusters = new List<Cluster>();
         private static readonly HashSet<GameObject> _copyIds = new HashSet<GameObject>();
         internal static List<Cluster> Clusters => _clusters;
-        private static readonly List<Cluster> _previous = new List<Cluster>();
-        private static readonly Dictionary<ushort, Transform> _roots = new Dictionary<ushort, Transform>();
-        private static readonly HashSet<Transform> _previousRoots = new HashSet<Transform>();
         private static float _nextTick, _lastTick;
         public static int CopiesSpawned;
 
@@ -144,9 +140,9 @@ namespace ClimbTogether.Game.Interact
         public static bool ReserveEnabled => Enabled && (_reserve == null || _reserve.Value);
         public static bool IsPerPlayer(string prefab) => prefab != null && _items.Contains(prefab);
 
-        public static void Reset() { _clusters.Clear(); _roots.Clear(); _copyIds.RemoveWhere(g => g == null); _lastTick = 0f; }
+        public static void Reset() { _clusters.Clear(); _copyIds.Clear(); _lastTick = 0f; }
 
-        internal static void Prune() { _clusters.RemoveAll(c => c.Parent == null); _previous.RemoveAll(c => c.Parent == null); _previousRoots.RemoveWhere(r => r == null); _lastTick = 0f; }
+        internal static void Prune() { _clusters.RemoveAll(c => c.Parent == null); _lastTick = 0f; }
 
         internal static void RequestTopUp() => _nextTick = 0f;
 
@@ -157,8 +153,6 @@ namespace ClimbTogether.Game.Interact
             try
             {
                 _clusters.RemoveAll(c => c.Level == level);
-                _roots[level] = root;
-                bool known = _previousRoots.Remove(root);
                 bool start = IsStartRoom(root);
                 var byKey = new Dictionary<(int, string), Cluster>();
                 var all = root.GetComponentsInChildren<Item_Object>(true);
@@ -187,7 +181,6 @@ namespace ClimbTogether.Game.Interact
                     byKey[(spt.GetInstanceID(), "spt")] = cl;
                     _clusters.Add(cl);
                 }
-                foreach (var cl in byKey.Values) if (!CarryOver(cl) && known) _clusters.Remove(cl);
                 if (byKey.Count > 0)
                     CtLog.Info($"[PerPlayer] level {level} ({root.name}){(start ? " start room" : "")}: {Describe(byKey.Values)}");
             }
@@ -220,44 +213,8 @@ namespace ClimbTogether.Game.Interact
             cl.OriginalIds.Add(id);
         }
 
-        private static bool CarryOver(Cluster c)
-        {
-            int i = _previous.FindIndex(p => p.Parent == c.Parent && p.Spt == c.Spt && string.Equals(p.Prefab, c.Prefab, StringComparison.OrdinalIgnoreCase));
-            if (i < 0) return false;
-            var old = _previous[i];
-            _previous.RemoveAt(i);
-            foreach (var g in old.Copies) if (g != null) c.Copies.Add(g);
-            c.Present = old.Present;
-            c.Created = c.Copies.Count;
-            c.Carried = c.Created > 0;
-            return true;
-        }
-
-        private static void AnnounceCarried(Cluster c)
-        {
-            c.Carried = false;
-            foreach (var g in c.Copies)
-            {
-                var io = g != null ? g.GetComponent<Item_Object>() : null;
-                if (io == null || !g.activeInHierarchy || (io.itemData != null && io.itemData.inventory != null)) continue;
-                var ni = g.GetComponent<NetItem>();
-                if (ni != null && ni.IsRegistered)
-                {
-                    if (ni.Id.IsDynamic) continue;
-                    Replicator.Unregister(ni);
-                }
-                Items.AnnounceRuntime(g, NetConst.HostPeer);
-            }
-        }
-
         internal static void OnLevelForgotten(ushort level)
         {
-            if (!Net.Active && _roots.TryGetValue(level, out var root) && root != null)
-            {
-                _previousRoots.Add(root);
-                foreach (var c in _clusters) if (c.Level == level && c.Parent != null) _previous.Add(c);
-            }
-            _roots.Remove(level);
             _clusters.RemoveAll(c => c.Level == level);
             _copyIds.RemoveWhere(g => g == null);
         }
@@ -287,7 +244,6 @@ namespace ClimbTogether.Game.Interact
         private static void TickCluster(Cluster c, int players, float dt)
         {
             if (!c.Parent.gameObject.activeInHierarchy) { if (!c.Settled) c.ActiveFor = 0f; return; }
-            if (c.Carried) AnnounceCarried(c);
             c.ActiveFor += dt;
             if (c.Spawner != null) RefreshSpawned(c);
             if (c.Spt != null && c.Originals.Count == 0 && c.SptScans < MaxSptScans) { c.SptScans++; FindSptOriginals(c); }

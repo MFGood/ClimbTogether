@@ -19,7 +19,6 @@ namespace ClimbTogether.Game.Entities
         private static readonly Dictionary<byte, State> _loc = new Dictionary<byte, State>();
         private static readonly Dictionary<byte, State> _kept = new Dictionary<byte, State>();
         private static byte _lastChased = NetConst.InvalidPeer;
-        private static bool _seedActive;
         private static long _seq;
         private static readonly MethodInfo MoveSeq = AccessTools.Method(typeof(DEN_DeathFloor), "MoveToHeightSequence");
         internal static readonly AccessTools.FieldRef<DEN_DeathFloor, bool> Recentering = AccessTools.FieldRefAccess<DEN_DeathFloor, bool>("isRecentering");
@@ -58,7 +57,7 @@ namespace ClimbTogether.Game.Entities
         internal static void Clear()
         {
             _loc.Clear(); _global.Active = _global.SpeedMult = _global.Rubber = _global.Object = default;
-            _kept.Clear(); _lastChased = NetConst.InvalidPeer; _seedActive = false; SaveRestored = false;
+            _kept.Clear(); _lastChased = NetConst.InvalidPeer; SaveRestored = false;
             _seq = 0; _haveEff = false; ObjectActive = true;
             AppliedSession = AppliedLocal = Recorded = Ignored = ProxyIgnored = ClientDropped = 0;
         }
@@ -96,21 +95,6 @@ namespace ClimbTogether.Game.Entities
             if (chased == null) return _kept.TryGetValue(_lastChased, out var k) ? k : null;
             _lastChased = chased.Peer;
             return _loc.TryGetValue(chased.Peer, out var s) ? s : null;
-        }
-
-        internal static void SeedFromFloor()
-        {
-            var f = DEN_DeathFloor.instance;
-            if (!Net.IsHost || f == null) return;
-            bool obj = f.gameObject.activeSelf;
-            Write(_global, MassCmd.SetSpeedMult, MassNet.SpeedMult(f));
-            Write(_global, MassCmd.SetRubberband, MassNet.Rubberband(f) ? 1f : 0f);
-            Write(_global, MassCmd.SetObjectActive, obj ? 1f : 0f);
-            if (Recentering(f)) _seedActive = true;
-            else Write(_global, MassCmd.SetActive, MassNet.Active(f) ? 1f : 0f);
-            CtLog.Info($"[Entities] session started mid-run: the gate takes the current mass as the session state {Fmt(_global)}");
-            if (!obj) f.gameObject.SetActive(true);
-            Enforce(f, null, "session start");
         }
 
         internal static void AfterConsoleActive(DEN_DeathFloor f)
@@ -243,11 +227,6 @@ namespace ClimbTogether.Game.Entities
         internal static void Enforce(DEN_DeathFloor f, NetPlayer chased, string why)
         {
             if (f == null) return;
-            if (_seedActive && !Recentering(f))
-            {
-                _seedActive = false;
-                if (!_global.Active.Set) Write(_global, MassCmd.SetActive, MassNet.Active(f) ? 1f : 0f);
-            }
             State l = StateFor(chased);
             var empty = default(Slot);
             bool active = Pick(_global.Active, l?.Active ?? empty, 1f) > 0.5f;

@@ -63,7 +63,6 @@ namespace ClimbTogether.Game.Interact
         public static event Action<byte, int, ItemUseKind, string> RemoteItemUse;
 
         internal static readonly AccessTools.FieldRef<Item, Item_Object> DropObject = AccessTools.FieldRefAccess<Item, Item_Object>("dropObject");
-        private static readonly System.Reflection.MethodInfo ClearItemFromInventory = AccessTools.Method(typeof(Inventory), "ClearItemFromInventory");
 
         public static void Init()
         {
@@ -231,21 +230,6 @@ namespace ClimbTogether.Game.Interact
             if (drop != null && !EquipmentLockers.InLocker(drop.gameObject)) AnnounceDrop(p.Item, drop);
         }
 
-        private static readonly System.Reflection.FieldInfo PouchesField = AccessTools.Field(typeof(Inventory), "pouches");
-        private static readonly System.Reflection.MethodInfo CalcEncumbrance = AccessTools.Method(typeof(Inventory), "CalculateEncumberance");
-
-        private static void RemoveFromBagKeepObject(Inventory inv, Item item)
-        {
-            if (PouchesField?.GetValue(inv) is System.Collections.IEnumerable pouches)
-                foreach (var o in pouches)
-                {
-                    if (!(o is Inventory.Pouch pouch) || pouch.pouchItems == null || !pouch.pouchItems.Contains(item)) continue;
-                    pouch.RemoveItemFromPouch(item);
-                }
-            inv.bagItems.Remove(item);
-            try { CalcEncumbrance?.Invoke(inv, CalcEncumbrance.GetParameters().Length == 0 ? null : new object[] { true }); } catch { }
-        }
-
         private static void UndoPickup(Item item, NetItem ni, bool destroy, WorldPlacement where)
         {
             var inv = Inventory.instance;
@@ -253,15 +237,7 @@ namespace ClimbTogether.Game.Interact
             {
                 try
                 {
-                    if (inv != null && item != null)
-                    {
-                        bool inHand = false;
-                        foreach (var h in inv.itemHands) if (h != null && h.currentItem == item) inHand = true;
-                        if (inHand) inv.ClearItemFromHand(item);
-                        else if (destroy || !FixesOn) ClearItemFromInventory?.Invoke(inv, new object[] { item });
-                        else RemoveFromBagKeepObject(inv, item);
-                        inv.bagItems.Remove(item);
-                    }
+                    if (inv != null && item != null) BagItems.TakeOut(inv, item, keepObject: !destroy && FixesOn);
                     if (destroy)
                     {
                         if (item != null) { item.inventory = null; item.Destroy(false); }

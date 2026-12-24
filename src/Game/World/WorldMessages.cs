@@ -28,6 +28,7 @@ namespace ClimbTogether.Game.World
             w.WriteInt(LevelSeed);
             w.WriteVarInt(SafeAreaId);
             int n = LoadStates == null ? 0 : Mathf.Min(LoadStates.Count, MaxLoadStates);
+            if (n < (LoadStates?.Count ?? 0)) CtLog.Warn($"[World] level #{Id} {Level} has {LoadStates.Count} load states: only the first {n} are sent");
             w.WriteVarUInt((uint)n);
             for (int i = 0; i < n; i++) w.WriteString(LoadStates[i] ?? "", 128);
         }
@@ -146,6 +147,7 @@ namespace ClimbTogether.Game.World
             w.WriteBool(PartialRoot);
             w.WriteString(HostBranch ?? "", 128);
             int n = Branches == null ? 0 : Mathf.Min(Branches.Count, BranchSnapshot.Max);
+            if (n < (Branches?.Count ?? 0)) CtLog.Warn($"[World] the run has {Branches.Count} side branches: only the first {n} are sent");
             w.WriteVarUInt((uint)n);
             for (int i = 0; i < n; i++) Branches[i].Write(w);
         }

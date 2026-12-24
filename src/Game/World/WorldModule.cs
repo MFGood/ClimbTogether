@@ -68,11 +68,7 @@ namespace ClimbTogether.Game.World
             WorldPause.AdoptVanilla();
             HashStatus.Clear();
             ProgressionGuards.SnapshotProfile();
-            if (Net.IsHost)
-            {
-                LevelChain.IndexExisting();
-                RunLifecycle.HostSessionStarted();
-            }
+            if (Net.IsHost) RunLifecycle.HostSessionStarted();
         }
 
         public override void OnSessionEnded(string reason)

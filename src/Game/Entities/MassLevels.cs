@@ -16,34 +16,25 @@ namespace ClimbTogether.Game.Entities
 
         internal static void Clear() { _over.Clear(); _kept.Clear(); Local = Session = Forwarded = 0; }
 
-        internal static void ForgetPeer(byte peer) { RemovePeer(_over, peer); RemovePeer(_kept, peer); }
+        internal static void ForgetPeer(byte peer) { RemoveWhere(_over, k => k.peer == peer); DropKept(peer); }
 
-        internal static void DropKept(byte peer) => RemovePeer(_kept, peer);
+        internal static void DropKept(byte peer) => RemoveWhere(_kept, k => k.peer == peer);
 
         internal static void KeepPeer(byte peer)
         {
             foreach (var kv in _over) if (kv.Key.peer == peer) _kept[kv.Key] = kv.Value;
-            RemovePeer(_over, peer);
+            RemoveWhere(_over, k => k.peer == peer);
         }
 
         internal static void RestoreKept(byte peer)
         {
             foreach (var kv in _kept) if (kv.Key.peer == peer && !_over.ContainsKey(kv.Key)) _over[kv.Key] = kv.Value;
-            RemovePeer(_kept, peer);
+            DropKept(peer);
         }
 
-        private static void RemovePeer(Dictionary<(byte peer, ushort level), float> map, byte peer)
+        private static void RemoveWhere(Dictionary<(byte peer, ushort level), float> map, Predicate<(byte peer, ushort level)> match)
         {
-            List<(byte, ushort)> rm = null;
-            foreach (var k in map.Keys) if (k.peer == peer) (rm ?? (rm = new List<(byte, ushort)>())).Add(k);
-            if (rm != null) foreach (var k in rm) map.Remove(k);
-        }
-
-        private static void RemoveLevel(Dictionary<(byte peer, ushort level), float> map, ushort level)
-        {
-            List<(byte, ushort)> rm = null;
-            foreach (var k in map.Keys) if (k.level == level) (rm ?? (rm = new List<(byte, ushort)>())).Add(k);
-            if (rm != null) foreach (var k in rm) map.Remove(k);
+            foreach (var k in new List<(byte peer, ushort level)>(map.Keys)) if (match(k)) map.Remove(k);
         }
 
         internal static void Inherit(byte to, byte from)
@@ -75,8 +66,8 @@ namespace ClimbTogether.Game.Entities
                 return false;
             }
             Session++;
-            RemoveLevel(_over, id);
-            RemoveLevel(_kept, id);
+            RemoveWhere(_over, k => k.level == id);
+            RemoveWhere(_kept, k => k.level == id);
             CtLog.Info($"[Entities] level {lvl.name} ({id}) mass multiplier {lvl.massSpeedMult:0.##} -> {f:0.##} for the whole session");
             return true;
         }

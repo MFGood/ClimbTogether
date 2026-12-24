@@ -49,7 +49,7 @@ namespace ClimbTogether.Game.Interact
             _pending.Remove(m.Token);
             if (!held.Item.hasBeenDestroyed) return;
             var inv = Inventory.instance;
-            var item = Economy.CoopPerks.PerkModule_EntangledPouch.MakeItem(held.Prefab, held.Json);
+            var item = ItemFactory.Create(held.Prefab, held.Json);
             if (inv == null || item == null) return;
             try { inv.AddItemToInventoryScreen(new Vector3(0f, 0f, 1f), item, true, false, true); }
             catch (Exception e) { CtLog.Warn("[Inserts] item return: " + e.Message); return; }

@@ -104,9 +104,7 @@ namespace ClimbTogether.Game.Entities
         {
             EntityKills.Clear();
             MassControl.Clear();
-            MassGate.SeedFromFloor();
             AIPlayer.Clear();
-            EntitySpawns.RegisterExistingStatics();
         }
 
         public override void OnSessionEnded(string reason)

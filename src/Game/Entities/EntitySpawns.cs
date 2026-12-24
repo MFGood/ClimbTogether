@@ -40,12 +40,6 @@ namespace ClimbTogether.Game.Entities
             }
         }
 
-        internal static void RegisterExistingStatics()
-        {
-            foreach (var kv in LevelSpace.Levels)
-                if (kv.Value != null && StaticIds.IsIndexed(kv.Key)) OnLevelIndexed(kv.Key, kv.Value);
-        }
-
         internal static void OnLevelForgotten(ushort level)
         {
             if (!LevelSpace.TryGetLevel(level, out var root)) return;

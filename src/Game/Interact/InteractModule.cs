@@ -93,18 +93,13 @@ namespace ClimbTogether.Game.Interact
             RecoveryLocker.Tick();
         }
 
-        public override void OnSessionStarted() { ResetAll(); Reindex(); }
+        public override void OnSessionStarted() => ResetAll();
         public override void OnSessionEnded(string reason) => ResetAll();
 
         public override void OnSceneLoaded(string sceneName)
         {
             ResetServices();
             Machines.PruneHooked();
-            Reindex();
-        }
-
-        private static void Reindex()
-        {
             if (!Net.Active) return;
             foreach (var kv in LevelSpace.Levels)
             {
@@ -121,7 +116,7 @@ namespace ClimbTogether.Game.Interact
                     Machines.OnLevelIndexed(kv.Key, kv.Value);
                     Bazaar.OnLevelIndexed(kv.Key, kv.Value);
                 }
-                catch (Exception e) { CtLog.Error("[Interact] re-index", e); }
+                catch (Exception e) { CtLog.Error("[Interact] re-index after scene load", e); }
             }
         }
 

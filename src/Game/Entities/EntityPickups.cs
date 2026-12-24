@@ -14,8 +14,6 @@ namespace ClimbTogether.Game.Entities
         private static readonly HashSet<uint> _pendingHide = new HashSet<uint>();
         private sealed class Pending { public EntityNet Net; public Interact.Items.WorldPlacement Where; }
         private static readonly Dictionary<uint, Pending> _pending = new Dictionary<uint, Pending>();
-        private static readonly System.Reflection.MethodInfo CalcEncumbrance = AccessTools.Method(typeof(Inventory), "CalculateEncumberance");
-        private static readonly System.Reflection.MethodInfo ClearItemFromInventory = AccessTools.Method(typeof(Inventory), "ClearItemFromInventory");
 
         internal static void Clear() { _takenBy.Clear(); _pendingHide.Clear(); _pending.Clear(); }
 
@@ -157,20 +155,7 @@ namespace ClimbTogether.Game.Entities
                 try
                 {
                     var inv = Inventory.instance;
-                    if (inv != null && item.inventory != null)
-                    {
-                        bool inHand = false;
-                        foreach (var h in inv.itemHands) if (h != null && h.currentItem == item) inHand = true;
-                        if (inHand) inv.ClearItemFromHand(item);
-                        else
-                        {
-                            foreach (var pouch in inv.GetAllPouches())
-                                if (pouch?.pouchItems != null && pouch.pouchItems.Contains(item)) pouch.RemoveItemFromPouch(item);
-                            inv.bagItems.Remove(item);
-                            CalcEncumbrance?.Invoke(inv, CalcEncumbrance.GetParameters().Length == 0 ? null : new object[] { true });
-                        }
-                        inv.bagItems.Remove(item);
-                    }
+                    if (inv != null && item.inventory != null) Interact.BagItems.TakeOut(inv, item, keepObject: true);
                 }
                 catch (Exception e) { CtLog.Warn("[Entities] refused denizen pickup: " + e.Message); }
                 item.inventory = null;
@@ -195,11 +180,7 @@ namespace ClimbTogether.Game.Entities
                 {
                     if (inv != null && item != null && item.inventory != null)
                     {
-                        bool inHand = false;
-                        foreach (var h in inv.itemHands) if (h != null && h.currentItem == item) inHand = true;
-                        if (inHand) inv.ClearItemFromHand(item);
-                        else ClearItemFromInventory?.Invoke(inv, new object[] { item });
-                        inv.bagItems.Remove(item);
+                        Interact.BagItems.TakeOut(inv, item, keepObject: false);
                         item.inventory = null;
                         item.Destroy(false);
                     }

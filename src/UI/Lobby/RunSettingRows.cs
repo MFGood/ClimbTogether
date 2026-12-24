@@ -44,13 +44,20 @@ namespace ClimbTogether.UI.Lobby
             foreach (var setting in RunSettings.All) Add(panel, mode, setting);
         }
 
+        private static GamemodeSetting.GamemodeSettingSaveData FindOrAdd(StatManager.SaveData save, string gamemode, string id)
+        {
+            bool found = save.TryGetGamemodeSettingSaveData(gamemode, id, out var saved);
+            if (!found) save.TryGetGamemodeSettingSaveData(gamemode, id, out saved);
+            return saved;
+        }
+
         private static void Add(UI_GamemodeScreen_Panel panel, M_Gamemode mode, RunSetting setting)
         {
             var save = StatManager.saveData;
             if (!Net.IsClient && save != null)
             {
-                save.IsSettingActive(mode.gamemodeName, setting.Id);
-                save.SetSetting(mode.gamemodeName, setting.Id, setting.HostChoice);
+                var saved = FindOrAdd(save, mode.gamemodeName, setting.Id);
+                if (saved != null) saved.state = setting.HostChoice;
             }
             var row = UnityEngine.Object.Instantiate(panel.gamemodeSettingAsset, panel.settingRoot);
             row.name = "CT_RunSetting_" + setting.Id;

@@ -60,7 +60,6 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             if (inv == null || inv.bagHandler == null || inv.itemRoot == null) return;
             if (_inv != inv || _zone == null || !_zone.Alive) { Teardown(); Build(inv); _dirty = true; }
             if (_zone == null) return;
-            if (_zone.Capacity != EntangledStore.Capacity) _zone.Capacity = EntangledStore.Capacity;
             ProcessRemoved();
             ExpirePending();
             if (!_dirty && Time.time >= _nextCheck) { _dirty = true; _zone.RefreshHoles(); }
@@ -168,7 +167,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 var bh = inv.bagHandler;
                 Vector3 centreLocator = Vector3.forward * ShellRadius;
                 if (_centreLocator?.GetValue(inv) is Transform loc && loc != null) centreLocator = inv.itemRoot.InverseTransformPoint(loc.position);
-                _zone = new PouchZone(inv.itemRoot, bh, centreLocator) { Capacity = EntangledStore.Capacity };
+                _zone = new PouchZone(inv.itemRoot, bh, centreLocator);
                 _inv = inv;
                 _onGone = OnMirrorGone;
                 CtLog.Info("[CoopPerks] Entangled Pouch area added to the bag: " + _zone.Describe());
@@ -368,7 +367,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                 foreach (var e in want)
                 {
                     if (byUid.ContainsKey(e.Uid)) continue;
-                    var item = MakeItem(e.Prefab, e.Json);
+                    var item = Interact.ItemFactory.Create(e.Prefab, e.Json);
                     if (item == null) continue;
                     var at = _zone.FromDisk(e.U, e.V);
                     _inv.AddItemToInventoryScreen(at, item, true, false, false);
@@ -400,33 +399,10 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             for (int i = 0; i < _items.Count; i++) if (_items[i] != null) WeightMult(_items[i]) = i == 0 ? 1f : 0f;
         }
 
-        internal static Item MakeItem(string prefab, string json)
-        {
-            var asset = string.IsNullOrEmpty(prefab) ? null : CL_AssetManager.GetItemObjectPrefab(prefab);
-            if (asset == null || asset.itemData == null) { CtLog.Warn("[CoopPerks] Entangled Pouch: unknown item " + prefab); return null; }
-            Item clone = null;
-            if (!string.IsNullOrEmpty(json))
-            {
-                try
-                {
-                    var parsed = JsonUtility.FromJson<Item>(json);
-                    if (parsed != null)
-                    {
-                        clone = parsed.GetClone();
-                        clone.CopyNonDataFromItemAsset(asset.itemData);
-                    }
-                }
-                catch (Exception e) { CtLog.Debug("[CoopPerks] pouch item data: " + e.Message); clone = null; }
-            }
-            if (clone == null) clone = asset.itemData.GetClone();
-            if (string.IsNullOrEmpty(clone.prefabName)) clone.prefabName = prefab;
-            return clone;
-        }
-
         private void ReturnToBag(string prefab, string json)
         {
             var inv = Inventory.instance;
-            var item = MakeItem(prefab, json);
+            var item = Interact.ItemFactory.Create(prefab, json);
             if (inv == null || item == null) return;
             Syncing++;
             try
@@ -522,9 +498,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private readonly System.Diagnostics.Stopwatch _paintClock = new System.Diagnostics.Stopwatch();
         private PaintJob _job;
 
-        internal int Capacity { get; set; } = 1;
         internal Vector3 Centre { get; private set; }
-        internal float Area { get; private set; }
         internal bool Alive => _go != null;
 
         internal PouchZone(Transform root, Bag_Handler bag, Vector3 locator)
@@ -573,7 +547,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
             return a > bagAngle + 5f && a < 85f ? a : bagAngle * 1.5f;
         }
 
-        internal string Describe() => $"capacity {Capacity}, rings {_thIn:0.0}-{_thOut:0.0} deg, arc {ArcFrom:0}-{ArcTo:0} deg, holes {_holes.Count}, area {Area:0.000}, centre {Centre}";
+        internal string Describe() => $"rings {_thIn:0.0}-{_thOut:0.0} deg, arc {ArcFrom:0}-{ArcTo:0} deg, holes {_holes.Count}, centre {Centre}";
 
         private float Phi(Vector3 d) => Mathf.Atan2(Vector3.Dot(d, _up), Vector3.Dot(d, _right)) * Mathf.Rad2Deg;
 
@@ -707,7 +681,7 @@ namespace ClimbTogether.Game.Economy.CoopPerks
         private void Survey()
         {
             const int nt = 24, np = 48;
-            float best = float.MinValue, area = 0f;
+            float best = float.MinValue;
             var bestDir = Dir((_thIn + _thOut) * 0.5f, (ArcFrom + ArcTo) * 0.5f);
             float dt = (_thOut - _thIn) / nt, dp = (ArcTo - ArcFrom) / np;
             for (int i = 0; i < nt; i++)
@@ -716,11 +690,8 @@ namespace ClimbTogether.Game.Economy.CoopPerks
                     float th = _thIn + (i + 0.5f) * dt, ph = ArcFrom + (j + 0.5f) * dp;
                     var d = Dir(th, ph);
                     float slack = Mathf.Min(SignedDist(d), ScreenSlack(d));
-                    if (slack <= 0f) continue;
-                    area += dt * Mathf.Deg2Rad * dp * Mathf.Deg2Rad * Mathf.Sin(th * Mathf.Deg2Rad);
-                    if (slack > best) { best = slack; bestDir = d; }
+                    if (slack > 0f && slack > best) { best = slack; bestDir = d; }
                 }
-            Area = area * ShellRadius * ShellRadius;
             Centre = bestDir * ShellRadius;
         }
 

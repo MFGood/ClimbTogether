@@ -695,9 +695,7 @@ namespace ClimbTogether.Game.Interact
             try { ZoneRides.Tick(); } catch (Exception e) { CtLog.Warn("[Rides] zone tick: " + e.Message); }
         }
 
-        public override void OnSceneLoaded(string sceneName) => Reindex();
-
-        private static void Reindex()
+        public override void OnSceneLoaded(string sceneName)
         {
             Rides.Reset();
             if (!Net.Active) return;
@@ -705,7 +703,7 @@ namespace ClimbTogether.Game.Interact
                 if (kv.Value != null && StaticIds.IsIndexed(kv.Key)) Rides.OnLevelIndexed(kv.Key, kv.Value);
         }
 
-        public override void OnSessionStarted() => Reindex();
+        public override void OnSessionStarted() => Rides.Reset();
         public override void OnSessionEnded(string reason) => Rides.Reset();
     }
 }

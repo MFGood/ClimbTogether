@@ -391,14 +391,18 @@ namespace ClimbTogether.Game.Interact
         }
 
 
+        private static readonly List<CloseTarget> _permitTargets = new List<CloseTarget>();
+
         private static void TickLeverPermits()
         {
+            var targets = _permitTargets;
             foreach (var s in _byId.Values)
             {
                 if (!s.IsLever || !(s.Source is CL_HoldLever lv) || lv == null || !lv.isActiveAndEnabled) continue;
                 if (!AnyoneNear(lv.transform.position, 40f)) continue;
                 byte holder = Clickables.HolderOf(s.Id, out var h) ? h : (byte)255;
-                var targets = new List<CloseTarget>(s.AngleOut);
+                targets.Clear();
+                targets.AddRange(s.AngleOut);
                 foreach (var kv in s.Snaps)
                     if (lv.snapPoints != null && kv.Key < lv.snapPoints.Length && !lv.snapPoints[kv.Key].isActive) targets.AddRange(kv.Value);
                 var v = Evaluate(targets, holder, lv.transform.position, withDetail: false);
@@ -516,7 +520,7 @@ namespace ClimbTogether.Game.Interact
         public override int Order => 39;
         public override void Init() => DoorSwitches.Init();
         public override void Update() { if (Net.IsHost) DoorSwitches.TickHost(); }
-        public override void OnSessionStarted() => DoorSwitches.Reindex();
+        public override void OnSessionStarted() => DoorSwitches.Reset();
         public override void OnSessionEnded(string reason) => DoorSwitches.Reset();
         public override void OnSceneLoaded(string sceneName) => DoorSwitches.Reindex();
     }
