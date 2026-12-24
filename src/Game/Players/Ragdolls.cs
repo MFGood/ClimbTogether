@@ -169,6 +169,7 @@ namespace ClimbTogether.Game.Players
                 all[i].localPosition = lp[i]; all[i].localRotation = lr[i]; all[i].localScale = ls[i];
             }
             model.SetRenderersEnabled(true);
+            model.SetFade(0);
             model.SetTint(Color.white);
 
             var r = new Ragdoll

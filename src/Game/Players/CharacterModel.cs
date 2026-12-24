@@ -84,6 +84,7 @@ namespace ClimbTogether.Game.Players
         private Quaternion _view = Quaternion.identity;
         private bool _posed;
         private bool _renderersOn = true;
+        private readonly FadeMaterials _fade;
         private Color _tint = Color.white;
 
         private CharacterModel(CharacterAsset asset, GameObject root, bool gameMaterials)
@@ -107,7 +108,11 @@ namespace ClimbTogether.Game.Players
                 if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;
             }
             foreach (var c in root.GetComponentsInChildren<Collider>(true)) Object.Destroy(c);
-            if (gameMaterials) CharacterMaterials.Apply(_renderers);
+            if (gameMaterials)
+            {
+                CharacterMaterials.Apply(_renderers);
+                _fade = new FadeMaterials(_renderers);
+            }
             ApplyBlock();
 
             var byName = new Dictionary<string, Transform>();
@@ -465,6 +470,8 @@ namespace ClimbTogether.Game.Players
             foreach (var r in _renderers) if (r != null) r.enabled = on;
         }
 
+        public void SetFade(int level) => _fade?.SetLevel(level);
+
         public void SetTint(Color c)
         {
             if (c == _tint) return;
@@ -488,6 +495,7 @@ namespace ClimbTogether.Game.Players
         {
             if (Root != null) Object.Destroy(Root);
             Root = null;
+            _fade?.Destroy();
         }
     }
 }

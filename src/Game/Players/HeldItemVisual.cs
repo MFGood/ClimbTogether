@@ -17,6 +17,7 @@ namespace ClimbTogether.Game.Players
 
         private readonly Quaternion _modelRot = Quaternion.identity;
         private readonly Renderer[] _renderers;
+        private readonly FadeMaterials _fade;
         private readonly List<CL_Lamp> _lamps = new List<CL_Lamp>();
         private readonly CL_Lamp _primary;
         private bool _renderersOn = true;
@@ -31,6 +32,7 @@ namespace ClimbTogether.Game.Players
             _modelRot = modelRot;
             _primary = primary;
             _renderers = root.GetComponentsInChildren<Renderer>(true);
+            _fade = new FadeMaterials(_renderers);
             root.GetComponentsInChildren(true, _lamps);
         }
 
@@ -230,6 +232,8 @@ namespace ClimbTogether.Game.Players
             }
         }
 
+        public void SetFade(int level) => _fade.SetLevel(level);
+
         private void FitSize()
         {
             _sized = true;
@@ -253,6 +257,7 @@ namespace ClimbTogether.Game.Players
         {
             if (Root != null) Object.Destroy(Root);
             Root = null;
+            _fade.Destroy();
         }
     }
 }

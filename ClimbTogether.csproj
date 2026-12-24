@@ -25,6 +25,7 @@
   <ItemGroup>
     <Compile Include="src\**\*.cs" Exclude="src\Dev\**\*.cs" />
     <Compile Include="src\Dev\**\*.cs" Condition="'$(IncludeDev)' == 'true'" />
+    <EmbeddedResource Include="assets\shaders\dithermask.ctbundle" LogicalName="ClimbTogether.dithermask.ctbundle" />
   </ItemGroup>
 
   <ItemGroup>

@@ -15,6 +15,8 @@ namespace ClimbTogether.Game.Players
         private readonly Transform[] _hands = new Transform[2];
         private readonly Transform[] _arms = new Transform[2];
         private readonly Renderer[] _renderers;
+        private readonly FadeMaterials _primFade;
+        private readonly ProximityFade _fade = new ProximityFade();
         private readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock(), _visorMpb = new MaterialPropertyBlock();
         private readonly Color _color;
         private readonly Vector3[] _handSmoothed = new Vector3[2];
@@ -92,6 +94,7 @@ namespace ClimbTogether.Game.Players
             }
 
             _renderers = Root.GetComponentsInChildren<Renderer>(true);
+            _primFade = new FadeMaterials(_renderers);
             _visorMpb.SetColor("_Color", Color.black);
             _visorMpb.SetColor("_BaseColor", Color.black);
             ApplyColor(_color);
@@ -231,6 +234,7 @@ namespace ClimbTogether.Game.Players
             if (Root == null || Visible == v && Root.activeSelf == v) return;
             Visible = v;
             Root.SetActive(v);
+            if (!v) _fade.Clear();
             if (!v) { _handInit = false; _hasLastWorld = false; _planarSpeed = 0f; _verticalSpeed = 0f; _airTime = 0f; _feetInit = false; _carried = Vector3.zero; Velocity = Vector3.zero; }
         }
 
@@ -328,7 +332,11 @@ namespace ClimbTogether.Game.Players
             }
 
             var cam = Camera.main;
-            bool near = cam != null && (cam.transform.position - (worldPos + Vector3.up * 1.0f)).sqrMagnitude < 1.3f * 1.3f;
+            float distance = cam != null ? Vector3.Distance(cam.transform.position, worldPos + Vector3.up * 1.0f) : float.MaxValue;
+            bool near = ProximityFade.Hides(distance);
+            _fade.Update(distance);
+            _primFade.SetLevel(_fade.Level);
+            _model?.SetFade(_fade.Level);
             if (near != _hiddenNear || _renderersDirty)
             {
                 _hiddenNear = near;
@@ -360,6 +368,7 @@ namespace ClimbTogether.Game.Players
                     if (v == null) continue;
                 }
                 if (v == null) continue;
+                v.SetFade(_fade.Level);
                 Vector3 pos;
                 if (i < 2 && HasModel)
                 {
@@ -446,6 +455,8 @@ namespace ClimbTogether.Game.Players
             _model?.Destroy();
             _model = null;
             for (int i = 0; i < _held.Length; i++) { _held[i]?.Destroy(); _held[i] = null; }
+            _fade.Destroy();
+            _primFade.Destroy();
             if (Root != null) Object.Destroy(Root);
             Root = null;
         }
