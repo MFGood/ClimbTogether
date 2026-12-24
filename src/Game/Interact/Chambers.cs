@@ -14,6 +14,16 @@ namespace ClimbTogether.Game.Interact
         public void Read(BitReader r) => Loader = NetId.Read(r);
     }
 
+    [NetMessage(MsgIds.InteractBase + 8, HostOnly = true, RateLimit = 20)]
+    public struct ChamberChoiceMsg : INetMessage
+    {
+        public NetId Loader;
+        public int Index;
+        public int Salt;
+        public void Write(BitWriter w) { Loader.Write(w); w.WriteVarUInt((uint)Mathf.Max(0, Index)); w.WriteUInt((uint)Salt); }
+        public void Read(BitReader r) { Loader = NetId.Read(r); Index = (int)Mathf.Min(r.ReadVarUInt(), 4096); Salt = (int)r.ReadUInt(); }
+    }
+
     public static class Chambers
     {
         private sealed class Rec
@@ -35,18 +45,68 @@ namespace ClimbTogether.Game.Interact
 
         private static readonly Dictionary<ushort, Rec> _byLevel = new Dictionary<ushort, Rec>();
         private static readonly Dictionary<UT_ChamberLoader, Rec> _byLoader = new Dictionary<UT_ChamberLoader, Rec>();
+        private static readonly Dictionary<uint, ChamberChoiceMsg> _choices = new Dictionary<uint, ChamberChoiceMsg>();
         private static Func<Vector3, ushort> _innerLocate, _myLocate;
         public static int Registered, Requests, HostLoads;
 
         internal static void Init()
         {
             Net.On<ChamberLoadRequest>(OnRequest);
+            Net.On<ChamberChoiceMsg>(OnChoice);
+        }
+
+        internal static void SendChoices(byte peer)
+        {
+            if (!Net.IsHost) return;
+            foreach (var c in _choices.Values) Net.Send(c, Target.ToPeer(peer), Delivery.Reliable);
+        }
+
+        private static M_Chamber Spawn(UT_ChamberLoader l, int index, int salt, Vector3 offset)
+        {
+            var ch = UnityEngine.Object.Instantiate(l.chambers[index], l.transform.position + offset, Quaternion.identity, null);
+            ch.SetParentLoader(l);
+            ch.gameObject.SetActive(false);
+            ch.seedSalt = salt;
+            WorldLoader.instance?.GetHandholdManager()?.LoadHandholds(ch.gameObject);
+            GameFields.ChamberLoaderSpawned(l) = ch;
+            return ch;
+        }
+
+        private static bool Matches(UT_ChamberLoader l, M_Chamber ch, ChamberChoiceMsg c) =>
+            ch != null && l.chambers[c.Index] != null && ch.name == l.chambers[c.Index].name + "(Clone)" && ch.seedSalt == c.Salt;
+
+        private static bool ChoiceFor(UT_ChamberLoader l, out ChamberChoiceMsg c)
+        {
+            c = default;
+            return StaticIds.TryGet(l.transform, out var lid) && _choices.TryGetValue(lid.Value, out c) && c.Index < l.chambers.Count;
+        }
+
+        private static void OnChoice(ChamberChoiceMsg m, MessageContext ctx)
+        {
+            if (!Net.IsClient || !ctx.FromHost) return;
+            _choices[m.Loader.Value] = m;
+            if (!StaticIds.TryResolve(m.Loader, out var t) || t == null) return;
+            var l = t.GetComponent<UT_ChamberLoader>();
+            if (l == null || !IsNetworked(l) || m.Index >= l.chambers.Count) return;
+            var ch = GameFields.ChamberLoaderSpawned(l);
+            if (ch == null || Matches(l, ch, m)) return;
+            string want = l.chambers[m.Index] != null ? l.chambers[m.Index].name : "?";
+            if (_byLoader.TryGetValue(l, out var rec) && rec.LocalInside)
+            {
+                CtLog.Warn($"[Chambers] the host built {want} at {m.Loader} but I am already inside {ch.name}; keeping it");
+                return;
+            }
+            CtLog.Info($"[Chambers] the host built {want} at {m.Loader}, not {ch.name}; rebuilding it like the host");
+            if (rec != null) Forget(rec);
+            UnityEngine.Object.Destroy(ch.gameObject);
+            var fresh = Spawn(l, m.Index, m.Salt, Vector3.zero);
+            Register(l, fresh);
         }
 
         internal static void Reset()
         {
             foreach (var r in new List<Rec>(_byLevel.Values)) Forget(r);
-            _byLevel.Clear(); _byLoader.Clear();
+            _byLevel.Clear(); _byLoader.Clear(); _choices.Clear();
         }
 
         internal static bool IsNetworked(UT_ChamberLoader l)
@@ -67,17 +127,25 @@ namespace ClimbTogether.Game.Interact
 
         internal static bool BeforeLoad(UT_ChamberLoader l)
         {
+            if (Net.IsClient && IsNetworked(l) && l.chambers.Count > 0 && ChoiceFor(l, out var known))
+            {
+                var built = Spawn(l, known.Index, known.Salt, Vector3.zero);
+                CtLog.Info($"[Chambers] building {built.name} at {known.Loader} like the host");
+                return false;
+            }
             if (!Net.IsHost || !IsNetworked(l) || l.chambers.Count == 0) return true;
             ref var rng = ref LoaderRng(l);
-            var prefab = l.chambers[rng.NextRange(0, l.chambers.Count)];
-            var ch = UnityEngine.Object.Instantiate(prefab, l.transform.position + HostOffset, Quaternion.identity, null);
-            ch.SetParentLoader(l);
-            ch.gameObject.SetActive(false);
-            ch.seedSalt = rng.Next();
-            WorldLoader.instance?.GetHandholdManager()?.LoadHandholds(ch.gameObject);
-            GameFields.ChamberLoaderSpawned(l) = ch;
+            int index = rng.NextRange(0, l.chambers.Count);
+            int salt = rng.Next();
+            var ch = Spawn(l, index, salt, HostOffset);
             var rec = Register(l, ch);
-            if (rec != null) rec.HostShadow = true;
+            if (rec != null)
+            {
+                rec.HostShadow = true;
+                var choice = new ChamberChoiceMsg { Loader = rec.LoaderId, Index = index, Salt = salt };
+                _choices[rec.LoaderId.Value] = choice;
+                Net.Send(choice, Target.Others, Delivery.Reliable);
+            }
             ch.gameObject.SetActive(true);
             HostLoads++;
             CtLog.Info($"[Chambers] host loaded {ch.name} for {(rec != null ? rec.LoaderId.ToString() : "?")} as level {(rec != null ? rec.Level : 0)} (live, offset)");
@@ -153,6 +221,7 @@ namespace ClimbTogether.Game.Interact
             LevelSpace.Unregister(r.Level);
             _byLevel.Remove(r.Level);
             if (r.Loader != null) _byLoader.Remove(r.Loader);
+            if (Net.IsHost && r.Chamber == null) _choices.Remove(r.LoaderId.Value);
         }
 
         private static void WrapLocate()
@@ -219,7 +288,7 @@ namespace ClimbTogether.Game.Interact
         public override void Update() { if (Net.Active) { Chambers.Tick(); BazaarSales.Tick(); } }
         public override void OnSessionEnded(string reason) { Chambers.Reset(); BazaarSales.Reset(); }
         public override void OnSceneLoaded(string sceneName) { Chambers.Reset(); BazaarSales.Reset(); }
-        public override void OnPeerJoined(NetPeerInfo peer) => BazaarSales.SendTo(peer.Id);
+        public override void OnPeerJoined(NetPeerInfo peer) { Chambers.SendChoices(peer.Id); BazaarSales.SendTo(peer.Id); }
     }
 
     [HarmonyPatch(typeof(UT_ChamberLoader), nameof(UT_ChamberLoader.LoadChamber))]
