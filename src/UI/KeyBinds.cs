@@ -80,6 +80,7 @@ namespace ClimbTogether.UI
                     Defaults = (KeyCode[])SpectateKeys.PrevDefaults.Clone(),
                 },
                 Single("skip", "SPECTATING", "Skip killcam", "Ends the killcam after your death early ([Keys] SkipKillcamKey).", () => SpectateKeys.SkipKillcam, SpectateKeys.SkipDefault),
+                Single("view", "SPECTATING", "First / third person", "While dead: switches between the third person and the first person view of the teammate ([Keys] SpectateViewKey).", () => SpectateKeys.ToggleView, SpectateKeys.ViewDefault),
             };
             var menu = _actions[0];
             menu.CanUnbind = false;
@@ -95,7 +96,7 @@ namespace ClimbTogether.UI
 
         public static KeyAction Find(string id) => Actions.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
 
-        internal static bool MayShare(string a, string b) => a == "skip" && (b == "next" || b == "prev");
+        internal static bool MayShare(string a, string b) => a == "skip" && (b == "next" || b == "prev" || b == "view");
 
         public static List<KeySlot> Snapshot()
         {

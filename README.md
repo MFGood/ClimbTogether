@@ -94,7 +94,7 @@ The mod lets you pick your own 3D avatar. Avatars have full animations for inter
 - F8: Network statistics overlay 
 - LMB / E :  After death: next teammate
 - RMB / Q :  After death: previous teammate 
-- Space: Skip the killcam 
+- Space: Skip the killcam; while spectating: switch between third and first person
 
 Any key can be rebound in the **KEY BINDINGS** tab of the multiplayer menu.
 

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Spectating: press **Space** to switch between the third person camera and the teammate's first person view. The key can be changed in the **KEY BINDINGS** tab.
+
 ## 1.2.0
 Updated for winter update
 
