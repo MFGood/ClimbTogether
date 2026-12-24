@@ -217,6 +217,7 @@ namespace ClimbTogether.UI
             var joinRow = GameUi.Box(_offline, false, 10f, "Join");
             _target = GameUi.Input(joinRow, "", 64, 250f, 44f);
             _target.onValueChanged.AddListener(v => { if (IsSteam) _steamCode = v; else _address = v; });
+            _target.onSubmit.AddListener(_ => { if (_join != null && _join.interactable && SessionControl.State == SessionState.Offline) Join(); });
             _join = GameUi.Button(joinRow, true, "Join", 120f, 50f, Join);
 
             _online = GameUi.Box(left, true, 6f, "Online");
@@ -456,7 +457,20 @@ namespace ClimbTogether.UI
             SaveName();
             string t = (_target.text ?? "").Trim();
             if (IsSteam) { if (t.Length > 0) SessionControl.Join(t); }
-            else SessionControl.Join(t.Length == 0 ? null : t);
+            else
+            {
+                if (t.Length > 0) RememberAddress(t);
+                SessionControl.Join(t.Length == 0 ? null : t);
+            }
+        }
+
+        private static void RememberAddress(string address)
+        {
+            if (CtConfig.LocalAddress == null) return;
+            string a = UiStyle.Sanitize(address, 64);
+            string port = ":" + CtConfig.EffectivePort;
+            if (a.EndsWith(port, StringComparison.Ordinal) && a.IndexOf(':') == a.Length - port.Length) a = a.Substring(0, a.Length - port.Length);
+            if (a.Length > 0 && a != CtConfig.LocalAddress.Value) CtConfig.LocalAddress.Value = a;
         }
 
         private static void CopyCode()

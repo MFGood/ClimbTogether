@@ -42,7 +42,7 @@ namespace ClimbTogether
         {
             PlayerName = ConfigKeys.Bind(ConfigKeys.General, "PlayerName", "", "Name shown to other players. Empty = Steam persona name.");
             Transport = ConfigKeys.Bind(ConfigKeys.Network, "Transport", TransportKind.Steam, "Steam = Steam lobbies + relay sockets (release). Local = direct TCP/UDP (LAN, testing).");
-            LocalAddress = ConfigKeys.Bind(ConfigKeys.Network, "LocalAddress", "127.0.0.1", "Host address used by the Local transport when joining.");
+            LocalAddress = ConfigKeys.Bind(ConfigKeys.Network, "LocalAddress", "127.0.0.1", "Host address used by the Local transport when joining (address or address:port). The multiplayer menu saves the last address you joined here.");
             LocalPort = ConfigKeys.Bind(ConfigKeys.Network, "LocalPort", 27777, "Port used by the Local transport.");
             HostAdapter = ConfigKeys.Bind(ConfigKeys.Network, "HostAdapter", "",
                 "Local transport, hosting: network adapter to listen on and show in the join code. Empty = all adapters (the join code shows " +
