@@ -20,11 +20,21 @@ namespace ClimbTogether.Game.Players
             Net.On<HeldVisualMsg>(HeldItems.OnHeldVisual);
             Net.On<ItemSoundMsg>(ItemSounds.OnItemSound);
             Net.On<CharacterMsg>(CharacterChoice.OnCharacter);
+            Net.On<PlayerSoundMsg>(PlayerSounds.OnSound);
+            Net.On<VoiceCosmeticsMsg>(PlayerSounds.OnVoices);
             Net.On<HandActionMsg>(HandActionSync.OnAction);
+            Net.On<ViewWatchMsg>(ViewCapture.OnWatch);
+            Net.On<ViewFrameMsg>(ViewGhost.OnFrame);
+            Net.On<ViewItemsMsg>(ViewGhost.OnItems);
+            Net.On<ViewTextMsg>(ViewGhost.OnText);
+            Net.On<ViewLookMsg>(ViewGhost.OnLook);
+            Net.On<ViewEffectsMsg>(ViewEffectGhost.OnEffects);
+            Net.On<ViewHudMsg>(ViewHudGhost.OnHud);
             CharacterChoice.Bind();
             DeathDrops.Setting.Bind();
             GrappleHooks.Init();
             Diagnostics.Register("Hook", GrappleHooks.Describe);
+            Diagnostics.Register("Player sounds", PlayerSounds.Describe);
             Interact.Items.RemoteItemUse += (peer, hand, kind, prefab) =>
             {
                 if (kind == Interact.ItemUseKind.Use && RemotePlayers.All.TryGetValue(peer, out var user)) user.Avatar?.UseKick(hand);
@@ -62,6 +72,9 @@ namespace ClimbTogether.Game.Players
         public override void OnSessionEnded(string reason)
         {
             DeathFlow.OnSessionEnded();
+            ViewGhost.SetSource(NetConst.InvalidPeer);
+            ViewCapture.Reset();
+            PlayerSounds.Reset();
             Ragdolls.Clear();
             RemotePlayers.Clear();
             GrappleHooks.Reset();
@@ -90,6 +103,7 @@ namespace ClimbTogether.Game.Players
             RemotePlayers.OnSceneChanged();
             GrappleHooks.Reset();
             Spectator.Reset();
+            ViewGhost.OnSceneChanged();
             Ragdolls.Clear();
             TakeOverGuard.Clear();
             DeathFlow.ResetRun();
@@ -145,7 +159,7 @@ namespace ClimbTogether.Game.Players
             if (Spectator.InKillcam) sb.Append(" killcam(").Append(Killcam.KillerName ?? "-").Append(')');
             sb.Append(" held=").Append(HeldItems.Local[0].Prefab).Append('|').Append(HeldItems.Local[1].Prefab);
             if (HeldItems.Local[0].LampOn || HeldItems.Local[1].LampOn || HeldItems.Local[HeldItems.BodySlot].LampOn) sb.Append("(lamp)");
-            if (Spectator.Active) sb.Append(" spectating=").Append(Spectator.TargetName ?? "-").Append(DeathFlow.HasPendingRespawn ? " pending-respawn" : "");
+            if (Spectator.Active) sb.Append(" spectating=").Append(Spectator.TargetName ?? "-").Append(DeathFlow.HasPendingRespawn ? " pending-respawn" : "").Append(ViewGhost.Showing ? " first-person-stream" : "");
             sb.Append(" nextBreakroom=").Append(Breakrooms.NextAboveLocal());
             if (DeathFlow.GameOverRan) sb.Append(" GAMEOVER");
             return sb.ToString();

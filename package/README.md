@@ -93,7 +93,7 @@ The mod lets you pick your own 3D avatar. Avatars have full animations for inter
 - F8: Network statistics overlay 
 - LMB / E :  After death: next teammate
 - RMB / Q :  After death: previous teammate 
-- Space: Skip the killcam 
+- Space: Skip the killcam; while spectating: switch between third and first person
 
 Any key can be rebound in the **KEY BINDINGS** tab of the multiplayer menu.
 
@@ -218,7 +218,7 @@ ClimbTogether - это мультиплеерный мод для White Knuckle.
 - F8: Оверлей сетевой статистики 
 - ЛКМ / E :  После смерти: следующий тиммейт
 - ПКМ / Q :  После смерти: предыдущий тиммейт 
-- Пробел: Пропустить killcam 
+- Пробел: Пропустить killcam; во время наблюдения: переключить вид от третьего / первого лица
 
 Любую клавишу можно переназначить во вкладке **KEY BINDINGS** меню мультиплеера.
 

@@ -24,6 +24,7 @@ namespace ClimbTogether.Game.Players
         public double LastPoseTime;
         public readonly HeldSlot[] Held = new HeldSlot[HeldItems.Slots];
         public string Character = "";
+        public string[] Voices = System.Array.Empty<string>();
 
         public readonly bool[] EventGrip = new bool[2];
         public readonly ushort[] EventLevel = new ushort[2];
